@@ -11,7 +11,7 @@ Kule provides an authenticated MCP endpoint for managing an approved host. The f
 
 Configure your identity provider once during initial setup. Register Kule's own upstream OAuth callback URL, `https://mcp.example.com/auth/callback` (replace the origin with `server.public_url`), as an allowed redirect URI **in the identity provider's OAuth client**. MCP-client callback URLs are a separate layer: Kule validates them using `auth.allowed_client_redirect_uris`; do not register those MCP-client URLs in your identity provider's upstream OAuth client.
 
-Upgrade note (FastMCP 4.2.5): an `auth.allowed_client_redirect_uris` entry without a wildcard now matches only that exact URL. A root-path entry such as `https://client.example/` no longer matches other paths on that origin, so a client callback such as `https://client.example/callback` is rejected after the upgrade. List each exact callback URL, or add a `/*` suffix (for example `https://client.example/*`) to keep path-wide matching.
+Upgrade note (FastMCP 4.2.5): an `auth.allowed_client_redirect_uris` entry without a wildcard now matches only that exact URL. A root-path entry such as `https://client.example/` no longer matches other paths on that origin, so a client callback such as `https://client.example/callback` is rejected after the upgrade. List each exact callback URL, or add a `/*` suffix (for example `https://client.example/*`) to keep path-wide matching. One exception: a portless loopback entry such as `http://localhost/` or `http://127.0.0.1/` still matches any port and path on that host (for example `http://localhost:3000/callback`), as RFC 8252 loopback redirect handling allows.
 
 ## 1. Install
 
