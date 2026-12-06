@@ -88,7 +88,9 @@ def _host(
 
 
 def test_host_registry_valid_hosts_and_public_metadata():
-    linux = _host("linux-1", platform=HostPlatform.LINUX, address="srv1.example.com", port=2222)
+    linux = _host(
+        "linux-1", platform=HostPlatform.LINUX, address="server.example.internal", port=2222
+    )
     macos = _host(
         "workstation", platform=HostPlatform.MACOS, address="2001:db8::5", description="Mac"
     )
@@ -237,7 +239,7 @@ exec_enabled = false
 host_id = "workstation"
 platform = "macos"
 [hosts.ssh]
-host = "workstation.lan"
+host = "workstation.example.internal"
 user = "admin"
 key_path = "/var/run/kule/workstation_ed25519"
 known_hosts_path = "/var/run/kule/known_hosts"
