@@ -1,6 +1,6 @@
 """Tezgah-only file/process tools over the maintained Kubernetes MCP backend.
 
-The standalone Karga Tezgah Pod is pinned at deployment time. There is no arbitrary Kubernetes
+The standalone Tezgah Pod is pinned at deployment time. There is no arbitrary Kubernetes
 target, API path, host shell, node SSH, or inherited operator observer token.
 """
 

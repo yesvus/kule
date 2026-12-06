@@ -41,7 +41,7 @@ async def test_host_exec_requires_both_groups_and_audits_digest(make_cfg, claims
         calls.append(script)
         assert seconds == 20
         assert 0 < max_bytes <= 16384
-        return {"host": "gurbet", "returncode": 0, "output": "uid=1002", "truncated": False}
+        return {"host": "server", "returncode": 0, "output": "uid=1002", "truncated": False}
 
     monkeypatch.setattr(host_exec, "_run", fake_run)
     cfg = make_cfg(exec_enabled=True)

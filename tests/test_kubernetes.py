@@ -18,14 +18,14 @@ def _fixture_data(path: str) -> list[dict]:
     if path.startswith("/api/v1/nodes"):
         return [
             {
-                "metadata": {"name": "gurbet"},
+                "metadata": {"name": "node-a"},
                 "status": {
                     "allocatable": {"cpu": "3500m", "memory": "20Gi"},
                     "conditions": [{"type": "Ready", "status": "True"}],
                 },
             },
             {
-                "metadata": {"name": "jelly"},
+                "metadata": {"name": "node-b"},
                 "status": {
                     "allocatable": {"cpu": "2", "memory": "8Gi"},
                     "conditions": [{"type": "Ready", "status": "False"}],
@@ -68,8 +68,8 @@ def test_summary_has_no_secrets_specs_or_logs():
     )
     assert result["pod_total"] == 2
     assert [(n["name"], n["ready"]) for n in result["nodes"]] == [
-        ("gurbet", True),
-        ("jelly", False),
+        ("node-a", True),
+        ("node-b", False),
     ]
     assert result["namespace_pods"] == [
         {

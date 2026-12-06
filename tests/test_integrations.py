@@ -372,7 +372,7 @@ def test_undeclared_tool_argument_fails_closed():
         registry,
         {Role.DEVELOPER},
         tags(),
-        {**allowed, "host": "karga"},
+        {**allowed, "host": "server"},
     ) == (False, "tool argument is not declared by integration policy")
 
     # The full schema is checked, not only the supplied arguments: an optional
@@ -409,12 +409,12 @@ def test_non_target_inputs_are_explicit_and_scoped():
             enabled=True,
             backend_identity="executor/host",
             capabilities=frozenset({Capability.HOST_EXEC}),
-            targets={"host": frozenset({"karga"})},
+            targets={"host": frozenset({"server"})},
             inputs=frozenset({"script"}),
         )
     )
     hostops = tags(Capability.HOST_EXEC, "hostops")
-    args = {"host": "karga", "script": "uname -a"}
+    args = {"host": "server", "script": "uname -a"}
     assert authorized(
         registry,
         {Role.OPERATOR},
@@ -435,7 +435,7 @@ def test_non_target_inputs_are_explicit_and_scoped():
             enabled=True,
             backend_identity="executor/overlap",
             capabilities=frozenset({Capability.HOST_EXEC}),
-            targets={"host": frozenset({"karga"})},
+            targets={"host": frozenset({"server"})},
             inputs=frozenset({"host"}),
         )
 
@@ -474,7 +474,7 @@ def test_developer_cannot_reach_operator_or_breakglass_capabilities():
             enabled=True,
             backend_identity="breakglass/recovery",
             capabilities=frozenset({Capability.BREAKGLASS_RECOVER}),
-            targets={"host": frozenset({"karga"})},
+            targets={"host": frozenset({"server"})},
         )
     )
     registry.register(
@@ -490,9 +490,9 @@ def test_developer_cannot_reach_operator_or_breakglass_capabilities():
         Integration(
             name="hostexec",
             enabled=True,
-            backend_identity="host/karga",
+            backend_identity="host/server",
             capabilities=frozenset({Capability.HOST_EXEC}),
-            targets={"host": frozenset({"karga"})},
+            targets={"host": frozenset({"server"})},
             inputs=frozenset({"script"}),
         )
     )
@@ -503,9 +503,9 @@ def test_developer_cannot_reach_operator_or_breakglass_capabilities():
     assert authorized(registry, {Role.DEVELOPER}, creds, {"profile": "r2-birted"})[0] is False
     assert authorized(registry, {Role.OPERATOR}, creds, {"profile": "r2-birted"})[0] is True
     assert authorized(registry, {Role.BREAK_GLASS}, creds, {"profile": "r2-birted"})[0] is False
-    assert authorized(registry, {Role.OPERATOR}, recovery, {"host": "karga"})[0] is False
-    assert authorized(registry, {Role.BREAK_GLASS}, recovery, {"host": "karga"})[0] is True
-    assert authorized(registry, {Role.DEVELOPER}, recovery, {"host": "karga"})[0] is False
+    assert authorized(registry, {Role.OPERATOR}, recovery, {"host": "server"})[0] is False
+    assert authorized(registry, {Role.BREAK_GLASS}, recovery, {"host": "server"})[0] is True
+    assert authorized(registry, {Role.DEVELOPER}, recovery, {"host": "server"})[0] is False
     # Developer denial must also cover the Operator-only Argo sync and host
     # exec capabilities, not only credential apply.
     assert authorized(registry, {Role.DEVELOPER}, sync, {"app": "kule"})[0] is False
@@ -515,7 +515,7 @@ def test_developer_cannot_reach_operator_or_breakglass_capabilities():
             registry,
             {Role.DEVELOPER},
             host,
-            {"host": "karga", "script": "true"},
+            {"host": "server", "script": "true"},
             parameter_names={"host", "script"},
         )[0]
         is False
@@ -524,7 +524,7 @@ def test_developer_cannot_reach_operator_or_breakglass_capabilities():
         registry,
         {Role.OPERATOR},
         host,
-        {"host": "karga", "script": "true"},
+        {"host": "server", "script": "true"},
         parameter_names={"host", "script"},
     ) == (True, "ok")
 
@@ -738,7 +738,7 @@ async def test_breakglass_expiry_is_rechecked_before_dispatch(make_cfg):
             enabled=True,
             backend_identity="breakglass/recovery",
             capabilities=frozenset({Capability.BREAKGLASS_RECOVER}),
-            targets={"host": frozenset({"karga"})},
+            targets={"host": frozenset({"server"})},
         )
     )
     cfg = make_cfg(breakglass_enabled=True)
@@ -754,7 +754,7 @@ async def test_breakglass_expiry_is_rechecked_before_dispatch(make_cfg):
     claims.arm(2)
     async with Client(mcp) as client:
         with pytest.raises(ToolError, match="not authorized"):
-            await client.call_tool("recover", {"host": "karga"})
+            await client.call_tool("recover", {"host": "server"})
     assert calls == []
     denied = [e for e in audit_events(cfg) if e["event"] == "denied"]
     assert "authorization changed before dispatch" in denied[-1]["reason"]
@@ -837,7 +837,7 @@ async def test_breakglass_role_is_time_limited_at_call_time(make_cfg, claims):
             enabled=True,
             backend_identity="breakglass/recovery",
             capabilities=frozenset({Capability.BREAKGLASS_RECOVER}),
-            targets={"host": frozenset({"karga"})},
+            targets={"host": frozenset({"server"})},
         )
     )
     cfg = make_cfg(breakglass_enabled=True)
@@ -854,7 +854,7 @@ async def test_breakglass_role_is_time_limited_at_call_time(make_cfg, claims):
     }
     async with Client(mcp) as client:
         assert {t.name for t in await client.list_tools()} == {"recover"}
-        assert (await client.call_tool("recover", {"host": "karga"})).data["host"] == "karga"
+        assert (await client.call_tool("recover", {"host": "server"})).data["host"] == "server"
 
     claims.value = {
         "sub": "owner",
@@ -864,4 +864,4 @@ async def test_breakglass_role_is_time_limited_at_call_time(make_cfg, claims):
     async with Client(mcp) as client:
         assert await client.list_tools() == []
         with pytest.raises(ToolError, match="not authorized"):
-            await client.call_tool("recover", {"host": "karga"})
+            await client.call_tool("recover", {"host": "server"})

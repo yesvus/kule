@@ -89,15 +89,17 @@ def _host(
 
 def test_host_registry_valid_hosts_and_public_metadata():
     linux = _host("linux-1", platform=HostPlatform.LINUX, address="srv1.example.com", port=2222)
-    macos = _host("zombie", platform=HostPlatform.MACOS, address="2001:db8::5", description="Mac")
+    macos = _host(
+        "workstation", platform=HostPlatform.MACOS, address="2001:db8::5", description="Mac"
+    )
     reg = HostRegistry([linux, macos])
 
     assert len(reg) == 2
     assert bool(reg) is True
-    assert "linux-1" in reg and "zombie" in reg and "unknown" not in reg
-    assert reg.host_ids() == ("linux-1", "zombie")
+    assert "linux-1" in reg and "workstation" in reg and "unknown" not in reg
+    assert reg.host_ids() == ("linux-1", "workstation")
     assert reg.get("linux-1") == linux
-    assert reg.require("zombie") == macos
+    assert reg.require("workstation") == macos
     assert reg.get("missing") is None
     with pytest.raises(KeyError):
         reg.require("missing")
@@ -106,7 +108,7 @@ def test_host_registry_valid_hosts_and_public_metadata():
     assert "id_ed25519" not in repr(linux.ssh)
     meta = macos.public_metadata()
     assert meta == {
-        "host_id": "zombie",
+        "host_id": "workstation",
         "transport": "ssh",
         "platform": "macos",
         "exec_enabled": False,
@@ -232,12 +234,12 @@ exec_groups = ["ops-exec"]
 exec_enabled = false
 
 [[hosts]]
-host_id = "zombie"
+host_id = "workstation"
 platform = "macos"
 [hosts.ssh]
-host = "zombie.lan"
+host = "workstation.lan"
 user = "admin"
-key_path = "/var/run/kule/zombie_ed25519"
+key_path = "/var/run/kule/workstation_ed25519"
 known_hosts_path = "/var/run/kule/known_hosts"
 [hosts.policy]
 read_groups = ["ops"]
@@ -247,17 +249,17 @@ read_groups = ["ops"]
     cfg_path.write_text(toml)
     cfg = load_config(cfg_path, ENV)
     reg = cfg.host_registry()
-    assert reg.host_ids() == ("linux-box", "zombie")
+    assert reg.host_ids() == ("linux-box", "workstation")
     linux = reg.require("linux-box")
     assert linux.platform is HostPlatform.LINUX
     assert linux.ssh.port == 2222
     assert linux.policy.read_groups == frozenset({"ops", "linux-readers"})
     assert linux.policy.exec_enabled is False
-    zombie = reg.require("zombie")
-    assert zombie.transport is HostTransportType.SSH
-    assert zombie.platform is HostPlatform.MACOS
-    assert zombie.ssh.port == 22
-    assert zombie.policy.exec_enabled is False
+    workstation = reg.require("workstation")
+    assert workstation.transport is HostTransportType.SSH
+    assert workstation.platform is HostPlatform.MACOS
+    assert workstation.ssh.port == 22
+    assert workstation.policy.exec_enabled is False
 
 
 @pytest.mark.parametrize(
@@ -483,7 +485,7 @@ def test_audit_log_target_fields_redaction_and_verify(tmp_path: Path):
     # v0.2.0 target-aware call includes host_id, transport, request_id, grant_id.
     log.write(
         "call",
-        host_id="zombie",
+        host_id="workstation",
         transport="ssh",
         request_id="req-1234",
         grant_id="bg-42",
@@ -495,7 +497,7 @@ def test_audit_log_target_fields_redaction_and_verify(tmp_path: Path):
     lines = [json.loads(line) for line in audit_path.read_text().splitlines()]
     assert "host_id" not in lines[0]
     assert "grant_id" not in lines[0]
-    assert lines[1]["host_id"] == "zombie"
+    assert lines[1]["host_id"] == "workstation"
     assert lines[1]["transport"] == "ssh"
     assert lines[1]["request_id"] == "req-1234"
     assert lines[1]["grant_id"] == "bg-42"
