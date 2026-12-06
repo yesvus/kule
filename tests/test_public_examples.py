@@ -43,3 +43,11 @@ def test_name_pattern_matches_only_whole_words():
     assert pattern.search(f"server-a.{name}.internal")
     assert pattern.search(name)
     assert not pattern.search(f"prefix{name}suffix")
+
+
+def test_name_pattern_treats_underscore_hyphen_and_dot_as_boundaries():
+    name = "NAME"
+    pattern = _name_pattern((name,))
+    for candidate in (f"{name}_host", f"host_{name}", f"{name}-1", f"{name}.example"):
+        assert pattern.search(candidate), candidate
+    assert not pattern.search(f"prefix{name}suffix")
