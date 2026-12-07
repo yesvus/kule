@@ -9,7 +9,7 @@ from fastmcp.exceptions import AuthorizationError, ToolError
 from pydantic import Field
 
 from ..authz import EXEC, HOST_SCOPED, READ, HostOperation, Policy
-from ..config import Config
+from ..config import Config, is_host_exec_enabled
 from ..hosts import HostRegistry
 from ..middleware import ClaimsGetter
 from ..redact import redact_text
@@ -70,7 +70,7 @@ def register(
             "os_info": redact_text(status.os_info) if status.os_info else None,
         }
 
-    if not cfg.tools.exec_enabled or not any(h.policy.exec_enabled for h in registry):
+    if not is_host_exec_enabled(cfg, registry):
         return
     if cfg.tools.developer_enabled:
         raise RuntimeError("Host shell must not share an enabled developer runtime")

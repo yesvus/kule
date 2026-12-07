@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -134,6 +135,16 @@ class Config:
     def host_registry(self) -> HostRegistry:
         """Return an immutable HostRegistry built from configured hosts."""
         return HostRegistry(self.hosts)
+
+
+def is_host_exec_enabled(cfg: Config, hosts: Iterable[HostConfig] | None = None) -> bool:
+    """Return True when config enables host_exec (plus an exec host for multi-host)."""
+    if not cfg.tools.exec_enabled:
+        return False
+    targets = cfg.hosts if hosts is None else hosts
+    if hosts is None and not cfg.hosts:
+        return True
+    return any(host.policy.exec_enabled and bool(host.policy.exec_groups) for host in targets)
 
 
 def _section(data: dict, name: str) -> dict:
