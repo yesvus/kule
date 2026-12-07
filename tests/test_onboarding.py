@@ -595,10 +595,9 @@ def test_doctor_non_ssh_host_has_no_ssh_pass(tmp_path, monkeypatch, capsys):
     assert "PASS host server-1: SSH" not in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("host_exec_enabled", [False, True])
-def test_doctor_multi_host_developer_runtime_with_host_exec(
-    tmp_path, monkeypatch, capsys, host_exec_enabled
-):
+def _setup_developer_multihost_config(
+    tmp_path: Path, monkeypatch, *, host_exec_enabled: bool
+) -> Path:
     path = initialize(tmp_path)
     path.write_text(
         path.read_text().replace(
@@ -629,8 +628,41 @@ def test_doctor_multi_host_developer_runtime_with_host_exec(
     monkeypatch.setenv("KULE_WORKSPACE_API_URL", "https://localhost:6443")
     monkeypatch.setenv("KULE_WORKSPACE_POD", "workspace-1")
     monkeypatch.setenv("KULE_WORKSPACE_APPROVED_POD", "workspace-1")
+    return path
+
+
+@pytest.mark.parametrize("host_exec_enabled", [False, True])
+def test_doctor_multi_host_developer_runtime_with_host_exec(
+    tmp_path, monkeypatch, capsys, host_exec_enabled
+):
+    path = _setup_developer_multihost_config(
+        tmp_path, monkeypatch, host_exec_enabled=host_exec_enabled
+    )
 
     expected_failures = int(host_exec_enabled)
+    assert main(["doctor", "--config", str(path)]) == expected_failures
+    output = capsys.readouterr().out
+    assert output.count("FAIL host execution: developer runtime cannot share host shell") == (
+        expected_failures
+    )
+
+
+@pytest.mark.parametrize("exec_groups", [frozenset(), frozenset({"kule-exec"})])
+def test_doctor_multi_host_developer_runtime_requires_non_empty_exec_groups(
+    tmp_path, monkeypatch, capsys, exec_groups
+):
+    path = _setup_developer_multihost_config(tmp_path, monkeypatch, host_exec_enabled=True)
+    cfg = load_config(path)
+    hosts = (
+        replace(
+            cfg.hosts[0],
+            policy=replace(cfg.hosts[0].policy, exec_enabled=True, exec_groups=exec_groups),
+        ),
+        cfg.hosts[1],
+    )
+    monkeypatch.setattr("kule.onboarding.load_config", lambda _: replace(cfg, hosts=hosts))
+
+    expected_failures = int(bool(exec_groups))
     assert main(["doctor", "--config", str(path)]) == expected_failures
     output = capsys.readouterr().out
     assert output.count("FAIL host execution: developer runtime cannot share host shell") == (

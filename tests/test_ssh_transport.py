@@ -625,6 +625,33 @@ def test_host_exec_rejects_shared_developer_runtime(make_cfg, claims, tmp_path: 
         build_server(cfg, claims_getter=claims, host_transport=FakeMultiHostTransport())
 
 
+async def test_host_exec_not_registered_when_exec_groups_empty(
+    make_cfg, claims, monkeypatch, tmp_path: Path
+):
+    from kule import server as srv
+
+    monkeypatch.setattr(srv.workspace, "register", lambda mcp, cfg: None)
+    monkeypatch.setattr(srv.kubernetes, "register", lambda mcp, timeout_seconds: None)
+    zombie = _make_host(
+        tmp_path,
+        "zombie",
+        platform=HostPlatform.MACOS,
+        exec_groups=frozenset(),
+        exec_enabled=True,
+    )
+    cfg = replace(
+        make_cfg(exec_enabled=True, workspace_enabled=True, developer_enabled=True),
+        hosts=(zombie,),
+    )
+    mcp = build_server(cfg, claims_getter=claims, host_transport=FakeMultiHostTransport())
+    claims.value = {"sub": "owner", "groups": ["ops", "ops-exec"]}
+    async with Client(mcp) as client:
+        names = {t.name for t in await client.list_tools()}
+        assert "host_list" in names
+        assert "host_status" in names
+        assert "host_exec" not in names
+
+
 async def test_remote_exec_command_portable_watchdog_terminates_child():
     """Portable remote wrapper enforces timeout even when `timeout` binary is absent."""
     import asyncio

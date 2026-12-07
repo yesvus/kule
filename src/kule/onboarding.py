@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .config import ConfigError, load_config
+from .config import ConfigError, is_host_exec_enabled, load_config
 from .hosts import HostTransportType
 
 
@@ -162,10 +162,7 @@ def doctor(path: Path) -> int:
     else:
         print("PASS emergency stop is not engaged")
 
-    host_exec_enabled = cfg.tools.exec_enabled and (
-        not cfg.hosts or any(host.policy.exec_enabled for host in cfg.hosts)
-    )
-    if host_exec_enabled and cfg.tools.developer_enabled:
+    if is_host_exec_enabled(cfg) and cfg.tools.developer_enabled:
         print("FAIL host execution: developer runtime cannot share host shell")
         problems += 1
 
