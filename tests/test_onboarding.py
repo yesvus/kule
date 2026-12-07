@@ -2,7 +2,9 @@
 
 import json
 import stat
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -350,13 +352,13 @@ def test_doctor_multi_host_valid_host_passes(tmp_path, monkeypatch, capsys):
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
 
-    _append_host_entry(path, "zombie", key_path, known_hosts_path, platform="macos")
+    _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 0
     stdout = capsys.readouterr().out
-    assert "PASS host zombie: SSH key and known_hosts" in stdout
+    assert "PASS host workstation-1: SSH key and known_hosts" in stdout
     assert "PASS configuration" in stdout
 
 
@@ -368,13 +370,13 @@ def test_doctor_multi_host_missing_key_fails(tmp_path, monkeypatch, capsys):
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
 
-    _append_host_entry(path, "gurbet", key_path, known_hosts_path, platform="linux")
+    _append_host_entry(path, "server-1", key_path, known_hosts_path, platform="linux")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 1
     stdout = capsys.readouterr().out
-    assert "FAIL host gurbet: SSH key file missing" in stdout
+    assert "FAIL host server-1: SSH key file missing" in stdout
 
 
 def test_doctor_multi_host_missing_known_hosts_fails(tmp_path, monkeypatch, capsys):
@@ -386,13 +388,13 @@ def test_doctor_multi_host_missing_known_hosts_fails(tmp_path, monkeypatch, caps
     key_path.chmod(0o600)
     known_hosts_path = ssh_dir / "nonexistent_known_hosts"
 
-    _append_host_entry(path, "gurbet", key_path, known_hosts_path, platform="linux")
+    _append_host_entry(path, "server-1", key_path, known_hosts_path, platform="linux")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 1
     stdout = capsys.readouterr().out
-    assert "FAIL host gurbet: SSH known_hosts file missing" in stdout
+    assert "FAIL host server-1: SSH known_hosts file missing" in stdout
 
 
 def test_doctor_multi_host_key_not_regular_file_fails(tmp_path, monkeypatch, capsys):
@@ -404,13 +406,13 @@ def test_doctor_multi_host_key_not_regular_file_fails(tmp_path, monkeypatch, cap
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
 
-    _append_host_entry(path, "zombie", key_dir, known_hosts_path, platform="macos")
+    _append_host_entry(path, "workstation-1", key_dir, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 1
     stdout = capsys.readouterr().out
-    assert "FAIL host zombie: SSH key is not a regular file" in stdout
+    assert "FAIL host workstation-1: SSH key is not a regular file" in stdout
 
 
 def test_doctor_multi_host_known_hosts_not_regular_file_fails(tmp_path, monkeypatch, capsys):
@@ -423,13 +425,13 @@ def test_doctor_multi_host_known_hosts_not_regular_file_fails(tmp_path, monkeypa
     known_hosts_dir = ssh_dir / "kh_directory"
     known_hosts_dir.mkdir(mode=0o700)
 
-    _append_host_entry(path, "zombie", key_path, known_hosts_dir, platform="macos")
+    _append_host_entry(path, "workstation-1", key_path, known_hosts_dir, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 1
     stdout = capsys.readouterr().out
-    assert "FAIL host zombie: SSH known_hosts is not a regular file" in stdout
+    assert "FAIL host workstation-1: SSH known_hosts is not a regular file" in stdout
 
 
 @pytest.mark.parametrize("mode", [0o644, 0o660, 0o640, 0o777, 0o604])
@@ -443,13 +445,13 @@ def test_doctor_multi_host_overly_permissive_key_mode_fails(tmp_path, monkeypatc
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
 
-    _append_host_entry(path, "zombie", key_path, known_hosts_path, platform="macos")
+    _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 1
     stdout = capsys.readouterr().out
-    assert "FAIL host zombie: SSH key must not be group- or world-readable" in stdout
+    assert "FAIL host workstation-1: SSH key must not be group- or world-readable" in stdout
 
 
 def test_doctor_multi_host_no_secret_leakage(tmp_path, monkeypatch, capsys):
@@ -463,7 +465,7 @@ def test_doctor_multi_host_no_secret_leakage(tmp_path, monkeypatch, capsys):
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("sensitive-host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
 
-    _append_host_entry(path, "zombie", key_path, known_hosts_path, platform="macos")
+    _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
     secret_oidc = "oidc-super-secret-99999"
     secret_jwt = "jwt-signing-secret-" + "y" * 40
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", secret_oidc)
@@ -480,7 +482,7 @@ def test_doctor_multi_host_no_secret_leakage(tmp_path, monkeypatch, capsys):
     assert "id_ed25519_secret_token_12345" not in output
     assert str(key_path) not in output
     assert str(known_hosts_path) not in output
-    assert "FAIL host zombie: SSH key must not be group- or world-readable" in output
+    assert "FAIL host workstation-1: SSH key must not be group- or world-readable" in output
 
 
 def test_doctor_multi_host_multiple_hosts_mixed_status(tmp_path, monkeypatch, capsys):
@@ -488,28 +490,28 @@ def test_doctor_multi_host_multiple_hosts_mixed_status(tmp_path, monkeypatch, ca
     ssh_dir = tmp_path / "ssh"
     ssh_dir.mkdir(mode=0o700)
 
-    # Zombie is valid
-    zombie_key = ssh_dir / "zombie_key"
-    zombie_key.write_text("zombie-key")
-    zombie_key.chmod(0o600)
-    zombie_kh = ssh_dir / "zombie_kh"
-    zombie_kh.write_text("zombie.lan ssh-ed25519 AAAA...")
+    # Workstation-1 is valid
+    workstation_key = ssh_dir / "workstation_key"
+    workstation_key.write_text("workstation-1-key")
+    workstation_key.chmod(0o600)
+    workstation_kh = ssh_dir / "workstation_kh"
+    workstation_kh.write_text("workstation-1.local ssh-ed25519 AAAA...")
 
-    # Gurbet has missing key
-    gurbet_key = ssh_dir / "nonexistent_gurbet_key"
-    gurbet_kh = ssh_dir / "gurbet_kh"
-    gurbet_kh.write_text("gurbet.internal ssh-ed25519 BBBB...")
+    # Server-1 has missing key
+    server_key = ssh_dir / "nonexistent_server_key"
+    server_kh = ssh_dir / "server_kh"
+    server_kh.write_text("server-1.internal ssh-ed25519 BBBB...")
 
-    _append_host_entry(path, "zombie", zombie_key, zombie_kh, platform="macos")
-    _append_host_entry(path, "gurbet", gurbet_key, gurbet_kh, platform="linux")
+    _append_host_entry(path, "workstation-1", workstation_key, workstation_kh, platform="macos")
+    _append_host_entry(path, "server-1", server_key, server_kh, platform="linux")
 
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 1
     stdout = capsys.readouterr().out
-    assert "PASS host zombie: SSH key and known_hosts" in stdout
-    assert "FAIL host gurbet: SSH key file missing" in stdout
+    assert "PASS host workstation-1: SSH key and known_hosts" in stdout
+    assert "FAIL host server-1: SSH key file missing" in stdout
 
 
 def test_doctor_multi_host_symlink_key_fails(tmp_path, monkeypatch, capsys):
@@ -524,13 +526,13 @@ def test_doctor_multi_host_symlink_key_fails(tmp_path, monkeypatch, capsys):
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
 
-    _append_host_entry(path, "zombie", symlink_key, known_hosts_path, platform="macos")
+    _append_host_entry(path, "workstation-1", symlink_key, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 1
     stdout = capsys.readouterr().out
-    assert "FAIL host zombie: SSH key is not a regular file" in stdout
+    assert "FAIL host workstation-1: SSH key is not a regular file" in stdout
 
 
 def test_doctor_multi_host_symlink_known_hosts_fails(tmp_path, monkeypatch, capsys):
@@ -545,13 +547,13 @@ def test_doctor_multi_host_symlink_known_hosts_fails(tmp_path, monkeypatch, caps
     symlink_kh = ssh_dir / "symlink_known_hosts"
     symlink_kh.symlink_to(real_kh)
 
-    _append_host_entry(path, "zombie", key_path, symlink_kh, platform="macos")
+    _append_host_entry(path, "workstation-1", key_path, symlink_kh, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 1
     stdout = capsys.readouterr().out
-    assert "FAIL host zombie: SSH known_hosts is not a regular file" in stdout
+    assert "FAIL host workstation-1: SSH known_hosts is not a regular file" in stdout
 
 
 def test_doctor_multi_host_key_mode_000_fails(tmp_path, monkeypatch, capsys):
@@ -564,10 +566,48 @@ def test_doctor_multi_host_key_mode_000_fails(tmp_path, monkeypatch, capsys):
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
 
-    _append_host_entry(path, "zombie", key_path, known_hosts_path, platform="macos")
+    _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
 
     assert main(["doctor", "--config", str(path)]) == 1
     stdout = capsys.readouterr().out
-    assert "FAIL host zombie: SSH key must be readable by owner" in stdout
+    assert "FAIL host workstation-1: SSH key must be readable by owner" in stdout
+
+
+def test_doctor_non_ssh_host_has_no_ssh_pass(tmp_path, monkeypatch, capsys):
+    path = initialize(tmp_path)
+    monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
+    cfg = load_config(path)
+    # The config parser currently accepts only SSH.
+    host = SimpleNamespace(host_id="server-1", transport="local")
+    monkeypatch.setattr("kule.onboarding.load_config", lambda _: replace(cfg, hosts=(host,)))
+
+    assert main(["doctor", "--config", str(path)]) == 0
+    assert "PASS host server-1: SSH" not in capsys.readouterr().out
+
+
+def test_doctor_multi_host_rejects_developer_runtime_with_host_exec(tmp_path, monkeypatch, capsys):
+    path = initialize(tmp_path)
+    path.write_text(
+        path.read_text().replace(
+            "exec_enabled = false",
+            "exec_enabled = true\nworkspace_enabled = true\ndeveloper_enabled = true",
+        )
+    )
+    key_path = tmp_path / "id_ed25519"
+    key_path.write_text("test-key")
+    key_path.chmod(0o600)
+    known_hosts_path = tmp_path / "known_hosts"
+    known_hosts_path.write_text("server-1.internal ssh-ed25519 AAAA...")
+    _append_host_entry(path, "server-1", key_path, known_hosts_path, exec_enabled=True)
+    monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
+    monkeypatch.setenv("KULE_WORKSPACE_API_URL", "https://localhost:6443")
+    monkeypatch.setenv("KULE_WORKSPACE_POD", "workspace-1")
+    monkeypatch.setenv("KULE_WORKSPACE_APPROVED_POD", "workspace-1")
+
+    assert main(["doctor", "--config", str(path)]) == 1
+    output = capsys.readouterr().out
+    assert output.count("FAIL host execution: developer runtime cannot share host shell") == 1

@@ -162,6 +162,10 @@ def doctor(path: Path) -> int:
     else:
         print("PASS emergency stop is not engaged")
 
+    if cfg.tools.exec_enabled and cfg.tools.developer_enabled:
+        print("FAIL host execution: developer runtime cannot share host shell")
+        problems += 1
+
     if cfg.hosts:
         for host in cfg.hosts:
             host_problems = 0
@@ -188,16 +192,13 @@ def doctor(path: Path) -> int:
                     print(f"FAIL host {host.host_id}: SSH known_hosts is not a regular file")
                     host_problems += 1
 
-            if host_problems == 0:
-                print(f"PASS host {host.host_id}: SSH key and known_hosts")
-            else:
-                problems += host_problems
+                if host_problems == 0:
+                    print(f"PASS host {host.host_id}: SSH key and known_hosts")
+                else:
+                    problems += host_problems
     elif cfg.tools.exec_enabled:
         from .tools.host_exec import _configured_target
 
-        if cfg.tools.developer_enabled:
-            print("FAIL host execution: developer runtime cannot share host shell")
-            problems += 1
         if cfg.tools.timeout_seconds < 15:
             print("FAIL host execution: timeout must be at least 15 seconds")
             problems += 1

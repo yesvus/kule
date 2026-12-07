@@ -67,18 +67,18 @@ The `host_exec` tool is registered conditionally only when BOTH the server-level
 ### Multi-host example configuration
 
 ```toml
-# macOS workstation example (zombie)
+# macOS workstation example (workstation-1)
 [[hosts]]
-host_id = "zombie"
+host_id = "workstation-1"
 transport = "ssh"
 platform = "macos"
 description = "macOS developer workstation"
 
 [hosts.ssh]
-host = "zombie.local"
+host = "workstation-1.local"
 user = "operator"
 port = 22
-key_path = "/var/run/kule-host-ssh/zombie_id_ed25519"
+key_path = "/var/run/kule-host-ssh/workstation-1_id_ed25519"
 known_hosts_path = "/var/run/kule-host-ssh/known_hosts"
 
 [hosts.policy]
@@ -86,18 +86,18 @@ read_groups = ["kule-users"]
 exec_groups = ["kule-exec"]
 exec_enabled = false  # exec disabled by default; per-host opt-in required
 
-# Linux server example (gurbet)
+# Linux server example (server-1)
 [[hosts]]
-host_id = "gurbet"
+host_id = "server-1"
 transport = "ssh"
 platform = "linux"
 description = "Linux production host"
 
 [hosts.ssh]
-host = "gurbet.internal"
+host = "server-1.internal"
 user = "kule"
 port = 22
-key_path = "/var/run/kule-host-ssh/gurbet_id_ed25519"
+key_path = "/var/run/kule-host-ssh/server-1_id_ed25519"
 known_hosts_path = "/var/run/kule-host-ssh/known_hosts"
 
 [hosts.policy]

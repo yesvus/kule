@@ -42,34 +42,34 @@ max_output_bytes = 65536
 #   * exec_groups: IdP groups authorized to execute scripts on the host.
 # - SSH private keys must be owner-readable with no group- or world-readable bits (for example, mode 0600).
 
-# Example: macOS workstation (zombie)
+# Example: macOS workstation (workstation-1)
 # [[hosts]]
-# host_id = "zombie"
+# host_id = "workstation-1"
 # transport = "ssh"
 # platform = "macos"
 # description = "macOS workstation"
 # [hosts.ssh]
-# host = "zombie.local"
+# host = "workstation-1.local"
 # user = "operator"
 # port = 22
-# key_path = "/var/run/kule-host-ssh/zombie_id_ed25519"
+# key_path = "/var/run/kule-host-ssh/workstation-1_id_ed25519"
 # known_hosts_path = "/var/run/kule-host-ssh/known_hosts"
 # [hosts.policy]
 # read_groups = ["kule-users"]
 # exec_groups = ["kule-exec"]
 # exec_enabled = false  # exec disabled by default; per-host opt-in required
 
-# Example: Linux server (gurbet)
+# Example: Linux server (server-1)
 # [[hosts]]
-# host_id = "gurbet"
+# host_id = "server-1"
 # transport = "ssh"
 # platform = "linux"
 # description = "Linux production server"
 # [hosts.ssh]
-# host = "gurbet.internal"
+# host = "server-1.internal"
 # user = "kule"
 # port = 22
-# key_path = "/var/run/kule-host-ssh/gurbet_id_ed25519"
+# key_path = "/var/run/kule-host-ssh/server-1_id_ed25519"
 # known_hosts_path = "/var/run/kule-host-ssh/known_hosts"
 # [hosts.policy]
 # read_groups = ["kule-users", "linux-operators"]
