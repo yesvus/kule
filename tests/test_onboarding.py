@@ -240,6 +240,23 @@ def test_doctor_fails_on_world_readable_state_directory(tmp_path, monkeypatch, c
     assert stat.S_IMODE(state_dir.stat().st_mode) == 0o755
 
 
+def _setup_host_exec_prerequisites(tmp_path: Path, monkeypatch, *, valid: bool) -> None:
+    host_ssh_dir = tmp_path / "host-ssh"
+    ssh_binary = tmp_path / "ssh-bin"
+    if valid:
+        host_ssh_dir.mkdir(mode=0o700, exist_ok=True)
+        (host_ssh_dir / "id_ed25519").write_text("test-key")
+        (host_ssh_dir / "known_hosts").write_text("server-1.example ssh-ed25519 AAAA...")
+        ssh_binary.write_text("#!/bin/sh\n")
+        monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
+        monkeypatch.setenv("KULE_HOST_EXEC_TARGET", "operator@server-1.example")
+    else:
+        monkeypatch.delenv("KULE_HOST_EXEC_ENABLED", raising=False)
+        monkeypatch.delenv("KULE_HOST_EXEC_TARGET", raising=False)
+    monkeypatch.setattr("kule.onboarding.HOST_SSH_DIR", host_ssh_dir)
+    monkeypatch.setattr("kule.onboarding.SSH_BINARY", ssh_binary)
+
+
 def test_doctor_checks_host_executor_prerequisites(tmp_path, monkeypatch, capsys):
     path = initialize(tmp_path)
     path.write_text(
@@ -249,14 +266,15 @@ def test_doctor_checks_host_executor_prerequisites(tmp_path, monkeypatch, capsys
     )
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
-    monkeypatch.delenv("KULE_HOST_EXEC_ENABLED", raising=False)
-    monkeypatch.delenv("KULE_HOST_EXEC_TARGET", raising=False)
+    _setup_host_exec_prerequisites(tmp_path, monkeypatch, valid=False)
     assert main(["doctor", "--config", str(path)]) == 1
     output = capsys.readouterr().out
-    assert "FAIL host execution: enable gate" in output
-    assert "FAIL host execution: timeout" in output
-    assert "FAIL host execution: fixed SSH target" in output
-    assert "FAIL host execution: SSH id_ed25519" in output
+    assert "FAIL host execution: timeout must be at least 15 seconds" in output
+    assert "FAIL host execution: SSH executable missing" in output
+    assert "FAIL host execution: enable gate missing" in output
+    assert "FAIL host execution: fixed SSH target missing or invalid" in output
+    assert "FAIL host execution: SSH id_ed25519 file missing" in output
+    assert "FAIL host execution: SSH known_hosts file missing" in output
 
 
 def test_doctor_rejects_invalid_endpoint_port(tmp_path, monkeypatch, capsys):
@@ -624,14 +642,17 @@ def test_doctor_single_host_developer_runtime_with_host_exec(
     monkeypatch.setenv("KULE_WORKSPACE_API_URL", "https://localhost:6443")
     monkeypatch.setenv("KULE_WORKSPACE_POD", "workspace-1")
     monkeypatch.setenv("KULE_WORKSPACE_APPROVED_POD", "workspace-1")
+    _setup_host_exec_prerequisites(tmp_path, monkeypatch, valid=True)
 
     rc = main(["doctor", "--config", str(path)])
     output = capsys.readouterr().out
-    expected = int(exec_enabled)
-    assert rc == expected
-    assert output.count("FAIL host execution: developer runtime cannot share host shell") == (
-        expected
-    )
+    fail_lines = [line for line in output.splitlines() if line.startswith("FAIL ")]
+    if exec_enabled:
+        assert rc == 1
+        assert fail_lines == ["FAIL host execution: developer runtime cannot share host shell"]
+    else:
+        assert rc == 0
+        assert fail_lines == []
 
 
 def _setup_developer_multihost_config(
@@ -678,13 +699,17 @@ def test_doctor_multi_host_developer_runtime_with_host_exec(
     path = _setup_developer_multihost_config(
         tmp_path, monkeypatch, host_exec_enabled=host_exec_enabled
     )
+    _setup_host_exec_prerequisites(tmp_path, monkeypatch, valid=True)
 
-    expected_failures = int(host_exec_enabled)
-    assert main(["doctor", "--config", str(path)]) == expected_failures
+    rc = main(["doctor", "--config", str(path)])
     output = capsys.readouterr().out
-    assert output.count("FAIL host execution: developer runtime cannot share host shell") == (
-        expected_failures
-    )
+    fail_lines = [line for line in output.splitlines() if line.startswith("FAIL ")]
+    if host_exec_enabled:
+        assert rc == 1
+        assert fail_lines == ["FAIL host execution: developer runtime cannot share host shell"]
+    else:
+        assert rc == 0
+        assert fail_lines == []
 
 
 @pytest.mark.parametrize("exec_groups", [frozenset(), frozenset({"kule-exec"})])
@@ -692,6 +717,7 @@ def test_doctor_multi_host_developer_runtime_requires_non_empty_exec_groups(
     tmp_path, monkeypatch, capsys, exec_groups
 ):
     path = _setup_developer_multihost_config(tmp_path, monkeypatch, host_exec_enabled=True)
+    _setup_host_exec_prerequisites(tmp_path, monkeypatch, valid=True)
     cfg = load_config(path)
     hosts = (
         replace(
@@ -702,12 +728,15 @@ def test_doctor_multi_host_developer_runtime_requires_non_empty_exec_groups(
     )
     monkeypatch.setattr("kule.onboarding.load_config", lambda _: replace(cfg, hosts=hosts))
 
-    expected_failures = int(bool(exec_groups))
-    assert main(["doctor", "--config", str(path)]) == expected_failures
+    rc = main(["doctor", "--config", str(path)])
     output = capsys.readouterr().out
-    assert output.count("FAIL host execution: developer runtime cannot share host shell") == (
-        expected_failures
-    )
+    fail_lines = [line for line in output.splitlines() if line.startswith("FAIL ")]
+    if exec_groups:
+        assert rc == 1
+        assert fail_lines == ["FAIL host execution: developer runtime cannot share host shell"]
+    else:
+        assert rc == 0
+        assert fail_lines == []
 
 
 @pytest.mark.parametrize("mode", [0o644, 0o660, 0o640, 0o777, 0o604, 0o610, 0o602, 0o601])
@@ -784,14 +813,44 @@ def test_doctor_multi_host_exec_enabled_checks_host_exec_prerequisites(
     )
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
-    monkeypatch.delenv("KULE_HOST_EXEC_ENABLED", raising=False)
-    monkeypatch.delenv("KULE_HOST_EXEC_TARGET", raising=False)
+    _setup_host_exec_prerequisites(tmp_path, monkeypatch, valid=False)
 
     assert main(["doctor", "--config", str(path)]) == 1
     output = capsys.readouterr().out
     assert "PASS host server-1: SSH key and known_hosts" in output
     assert "FAIL host execution: timeout must be at least 15 seconds" in output
+    assert "FAIL host execution: SSH executable missing" in output
     assert "FAIL host execution: enable gate missing" in output
     assert "FAIL host execution: fixed SSH target missing or invalid" in output
     assert "FAIL host execution: SSH id_ed25519 file missing" in output
     assert "FAIL host execution: SSH known_hosts file missing" in output
+
+
+def test_doctor_multi_host_exec_enabled_passes_with_prerequisites(tmp_path, monkeypatch, capsys):
+    path = initialize(tmp_path)
+    path.write_text(path.read_text().replace("exec_enabled = false", "exec_enabled = true"))
+    ssh_dir = tmp_path / "ssh"
+    ssh_dir.mkdir(mode=0o700)
+    key_path = ssh_dir / "id_ed25519"
+    key_path.write_text("private-key-data")
+    key_path.chmod(0o600)
+    known_hosts_path = ssh_dir / "known_hosts"
+    known_hosts_path.write_text("server-1.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o600)
+
+    _append_host_entry(
+        path,
+        "server-1",
+        key_path,
+        known_hosts_path,
+        host="server-1.example",
+        exec_enabled=True,
+    )
+    monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
+    _setup_host_exec_prerequisites(tmp_path, monkeypatch, valid=True)
+
+    assert main(["doctor", "--config", str(path)]) == 0
+    output = capsys.readouterr().out
+    assert "PASS host server-1: SSH key and known_hosts" in output
+    assert "FAIL " not in output

@@ -12,6 +12,9 @@ from urllib.parse import urlsplit
 from .config import ConfigError, is_host_exec_enabled, load_config
 from .hosts import HostTransportType
 
+HOST_SSH_DIR = Path("/var/run/kule-host-ssh")
+SSH_BINARY = Path("/usr/bin/ssh")
+
 
 def _required(value: str | None, flag: str, prompt: str) -> str:
     if value is None:
@@ -214,7 +217,7 @@ def doctor(path: Path) -> int:
         if cfg.tools.timeout_seconds < 15:
             print("FAIL host execution: timeout must be at least 15 seconds")
             problems += 1
-        if not Path("/usr/bin/ssh").is_file():
+        if not SSH_BINARY.is_file():
             print("FAIL host execution: SSH executable missing")
             problems += 1
         if os.environ.get("KULE_HOST_EXEC_ENABLED") != "1":
@@ -226,7 +229,7 @@ def doctor(path: Path) -> int:
             print("FAIL host execution: fixed SSH target missing or invalid")
             problems += 1
         for name in ("id_ed25519", "known_hosts"):
-            if not (Path("/var/run/kule-host-ssh") / name).is_file():
+            if not (HOST_SSH_DIR / name).is_file():
                 print(f"FAIL host execution: SSH {name} file missing")
                 problems += 1
     else:
