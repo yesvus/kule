@@ -501,7 +501,7 @@ async def test_host_exec_default_off_globally_and_per_host_isolation(
             with pytest.raises(ToolError):
                 await client.call_tool("host_exec", {"host_id": "server-2", "script": "id"})
 
-    # Authorized caller can exec on server-2, but NOT on server-1 (exec_enabled=False) or secret-box.
+    # Authorized caller can exec on server-2, not on server-1 (exec_enabled=False) or secret-box.
     claims.value = {"sub": "owner", "groups": ["ops", "ops-exec"]}
     async with Client(mcp_on) as client:
         assert "host_exec" in {t.name for t in await client.list_tools()}
