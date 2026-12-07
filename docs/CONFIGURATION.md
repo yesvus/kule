@@ -27,14 +27,11 @@ kule serve --config config.toml
 
 ## Host execution
 
-Host execution is disabled by default. For single-host installations without `[[hosts]]`, enabling it requires both `tools.exec_enabled = true` and `KULE_HOST_EXEC_ENABLED=1`, plus a fixed `KULE_HOST_EXEC_TARGET=user@host` (a DNS hostname or IPv4 address; no IPv6 literal, port, path or SSH options). Set `tools.timeout_seconds` to at least 15 and keep `tools.developer_enabled = false` in this runtime. A dedicated SSH identity and pinned known-hosts file are expected at `/var/run/kule-host-ssh/`. Keep the service account restricted and allow execution only to the approved identity-provider group.
+Host execution is disabled by default. Enabling `host_exec` requires both `tools.exec_enabled = true` and `KULE_HOST_EXEC_ENABLED=1`, plus a fixed `KULE_HOST_EXEC_TARGET=user@host` (a DNS hostname or IPv4 address; no IPv6 literal, port, path or SSH options). When `[[hosts]]` entries are configured, at least one host must also have `policy.exec_enabled = true` with non-empty `policy.exec_groups` for `host_exec` to be registered. Set `tools.timeout_seconds` to at least 15 and keep `tools.developer_enabled = false` in this runtime. A dedicated SSH identity and pinned known-hosts file are expected at `/var/run/kule-host-ssh/`. Keep the service account restricted and allow execution only to the approved identity-provider group (`auth.exec_group`).
 
 ## Multi-host inventory (`[[hosts]]`)
 
-Kule supports an explicit, immutable inventory of SSH-managed hosts. When one or more `[[hosts]]` tables are defined, Kule replaces the single-host execution tool with multi-host tools:
-- `host_list`: discover non-secret metadata for authorized hosts.
-- `host_status`: inspect host reachability, latency, and platform details.
-- `host_exec`: run bounded Bash scripts on explicitly approved hosts (conditionally registered only when BOTH global `[tools] exec_enabled = true` AND at least one host has `exec_enabled = true` with non-empty `exec_groups`).
+Kule supports configuring an explicit, immutable inventory of SSH-managed hosts in TOML. Today, `[[hosts]]` is validated at config load and read by `kule doctor` for offline preflight checks only. Multi-host tools (`host_list`, `host_status`) and per-host routing or authorization for `host_exec` are planned and not implemented yet.
 
 ### Host structure and fields
 
@@ -49,20 +46,20 @@ Each host entry supports the following tables and keys:
   - `host`: Hostname or IP address (no wildcards or embedded credentials).
   - `user`: SSH username (`^[A-Za-z_][A-Za-z0-9._-]{0,63}$`).
   - `port`: Port number between 1 and 65535 (default: 22).
-  - `key_path`: Path to the dedicated SSH private key (owner-readable with no group/world-readable bits, for example mode 0600).
-  - `known_hosts_path`: Path to the pinned `known_hosts` file.
+  - `key_path`: Path to the dedicated SSH private key (owner-readable with no group or world permission bits, for example mode `0600`).
+  - `known_hosts_path`: Path to the pinned `known_hosts` file (owner-readable with no group or world permission bits, for example mode `0600`).
 - `[hosts.policy]`:
-  - `read_groups`: Array of identity-provider groups allowed to see the host and query `host_status`.
-  - `exec_groups`: Array of identity-provider groups allowed to run `host_exec`.
-  - `exec_enabled`: Boolean flag controlling execution on this host. **Defaults to `false`**.
+  - `read_groups`: Array of identity-provider groups (planned for future multi-host discovery/status authorization; not yet enforced).
+  - `exec_groups`: Array of identity-provider groups (must be non-empty when `exec_enabled = true`; per-host execution authorization is planned and not yet enforced).
+  - `exec_enabled`: Boolean flag for this host entry. **Defaults to `false`**.
 
-### Execution safety & per-host opt-in
+### Current `host_exec` behavior and planned multi-host controls
 
-Privileged host execution requires a two-layer opt-in:
-1. **Server level**: `tools.exec_enabled = true` in `[tools]`. Defaults to `false`.
-2. **Per-host level**: `exec_enabled = true` in `[hosts.policy]`, requiring non-empty `exec_groups`. Defaults to `false`.
+`[[hosts]]` is read by `kule doctor` for offline preflight only. Per-host routing, per-host SSH `key_path`/`known_hosts_path` selection, and per-host `exec_groups` authorization for `host_exec` are planned and not implemented yet:
 
-The `host_exec` tool is registered conditionally only when BOTH the server-level `tools.exec_enabled = true` AND at least one configured host has `policy.exec_enabled = true` (with non-empty `exec_groups`). If `tools.exec_enabled = false` or no host enables execution, `host_exec` is not registered at all. For any host with `policy.exec_enabled = false`, execution calls fail closed. Developer runtime sharing remains strictly prohibited (`tools.developer_enabled = false`).
+- `host_exec` still accepts only `script` and executes against the legacy `KULE_HOST_EXEC_TARGET` using the `/var/run/kule-host-ssh/` files and server-level `auth.exec_group`.
+- When `[[hosts]]` is defined, `host_exec` is registered only when `tools.exec_enabled = true`, `KULE_HOST_EXEC_ENABLED=1`, and at least one configured host has `policy.exec_enabled = true` (with non-empty `policy.exec_groups`), and `tools.developer_enabled = false`.
+- `host_list` and `host_status` tools are planned and are not registered.
 
 ### Multi-host example configuration
 
@@ -109,8 +106,8 @@ exec_enabled = false  # exec disabled by default; per-host opt-in required
 ### Diagnostics (`kule doctor`)
 
 Run `kule doctor` to perform an offline preflight check of your configuration:
-- For each configured SSH host, verifies that `key_path` exists, is a regular file (not a symlink), is owner-readable, and has no group- or world-readable bits (for example, mode 0600).
-- Verifies that `known_hosts_path` exists and is a regular file (not a symlink).
+- For each configured SSH host, verifies that both `key_path` and `known_hosts_path` exist, are regular files (not symlinks), are owner-readable, and have no group or world permission bits (any group or world read, write, or execute bit — `0o077` — is rejected, not only readable bits; for example, mode `0600` or `0400` passes).
+- Whenever host execution is enabled (in both single-host and multi-host configurations), also runs the host-exec prerequisite checks (`tools.timeout_seconds >= 15`, `/usr/bin/ssh`, `KULE_HOST_EXEC_ENABLED=1`, valid `KULE_HOST_EXEC_TARGET`, and `/var/run/kule-host-ssh/` files).
 - Outputs redacted non-secret pass/fail results identified by `host_id`.
 - Never displays or echoes SSH keys or secret values.
 

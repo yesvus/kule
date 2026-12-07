@@ -351,6 +351,7 @@ def test_doctor_multi_host_valid_host_passes(tmp_path, monkeypatch, capsys):
     key_path.chmod(0o600)
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o600)
 
     _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
@@ -369,6 +370,7 @@ def test_doctor_multi_host_missing_key_fails(tmp_path, monkeypatch, capsys):
     key_path = ssh_dir / "nonexistent_key"
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o600)
 
     _append_host_entry(path, "server-1", key_path, known_hosts_path, platform="linux")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
@@ -405,6 +407,7 @@ def test_doctor_multi_host_key_not_regular_file_fails(tmp_path, monkeypatch, cap
     key_dir.mkdir(mode=0o700)
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o600)
 
     _append_host_entry(path, "workstation-1", key_dir, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
@@ -444,6 +447,7 @@ def test_doctor_multi_host_overly_permissive_key_mode_fails(tmp_path, monkeypatc
     key_path.chmod(mode)
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o600)
 
     _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
@@ -464,6 +468,7 @@ def test_doctor_multi_host_no_secret_leakage(tmp_path, monkeypatch, capsys):
     key_path.chmod(0o644)  # Permissive on purpose to trigger failure
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("sensitive-host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o600)
 
     _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
     secret_oidc = "oidc-super-secret-99999"
@@ -496,11 +501,13 @@ def test_doctor_multi_host_multiple_hosts_mixed_status(tmp_path, monkeypatch, ca
     workstation_key.chmod(0o600)
     workstation_kh = ssh_dir / "workstation_kh"
     workstation_kh.write_text("workstation-1.example ssh-ed25519 AAAA...")
+    workstation_kh.chmod(0o600)
 
     # Server-1 has missing key
     server_key = ssh_dir / "nonexistent_server_key"
     server_kh = ssh_dir / "server_kh"
     server_kh.write_text("server-1.example ssh-ed25519 BBBB...")
+    server_kh.chmod(0o600)
 
     _append_host_entry(
         path,
@@ -532,6 +539,7 @@ def test_doctor_multi_host_symlink_key_fails(tmp_path, monkeypatch, capsys):
     symlink_key.symlink_to(real_key)
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o600)
 
     _append_host_entry(path, "workstation-1", symlink_key, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
@@ -572,6 +580,7 @@ def test_doctor_multi_host_key_mode_000_fails(tmp_path, monkeypatch, capsys):
     key_path.chmod(0o000)
     known_hosts_path = ssh_dir / "known_hosts"
     known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o600)
 
     _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
@@ -642,6 +651,7 @@ def _setup_developer_multihost_config(
     known_hosts_path.write_text(
         "server-1.example ssh-ed25519 AAAA...\nworkstation-1.example ssh-ed25519 BBBB..."
     )
+    known_hosts_path.chmod(0o600)
     _append_host_entry(
         path,
         "server-1",
@@ -698,3 +708,90 @@ def test_doctor_multi_host_developer_runtime_requires_non_empty_exec_groups(
     assert output.count("FAIL host execution: developer runtime cannot share host shell") == (
         expected_failures
     )
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o660, 0o640, 0o777, 0o604, 0o610, 0o602, 0o601])
+def test_doctor_multi_host_overly_permissive_known_hosts_mode_fails(
+    tmp_path, monkeypatch, capsys, mode
+):
+    path = initialize(tmp_path)
+    ssh_dir = tmp_path / "ssh"
+    ssh_dir.mkdir(mode=0o700)
+    key_path = ssh_dir / "id_ed25519"
+    key_path.write_text("private-key-data")
+    key_path.chmod(0o600)
+    known_hosts_path = ssh_dir / "known_hosts"
+    known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(mode)
+
+    _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
+    monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
+
+    assert main(["doctor", "--config", str(path)]) == 1
+    stdout = capsys.readouterr().out
+    assert (
+        "FAIL host workstation-1: SSH known_hosts must not have group or world permissions"
+        in stdout
+    )
+
+
+def test_doctor_multi_host_known_hosts_mode_000_fails(tmp_path, monkeypatch, capsys):
+    path = initialize(tmp_path)
+    ssh_dir = tmp_path / "ssh"
+    ssh_dir.mkdir(mode=0o700)
+    key_path = ssh_dir / "id_ed25519"
+    key_path.write_text("private-key-data")
+    key_path.chmod(0o600)
+    known_hosts_path = ssh_dir / "known_hosts"
+    known_hosts_path.write_text("host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o000)
+
+    _append_host_entry(path, "workstation-1", key_path, known_hosts_path, platform="macos")
+    monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
+
+    assert main(["doctor", "--config", str(path)]) == 1
+    stdout = capsys.readouterr().out
+    assert "FAIL host workstation-1: SSH known_hosts must be readable by owner" in stdout
+
+
+def test_doctor_multi_host_exec_enabled_checks_host_exec_prerequisites(
+    tmp_path, monkeypatch, capsys
+):
+    path = initialize(tmp_path)
+    path.write_text(
+        path.read_text().replace(
+            "exec_enabled = false", "exec_enabled = true\ntimeout_seconds = 10"
+        )
+    )
+    ssh_dir = tmp_path / "ssh"
+    ssh_dir.mkdir(mode=0o700)
+    key_path = ssh_dir / "id_ed25519"
+    key_path.write_text("private-key-data")
+    key_path.chmod(0o600)
+    known_hosts_path = ssh_dir / "known_hosts"
+    known_hosts_path.write_text("server-1.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5...")
+    known_hosts_path.chmod(0o600)
+
+    _append_host_entry(
+        path,
+        "server-1",
+        key_path,
+        known_hosts_path,
+        host="server-1.example",
+        exec_enabled=True,
+    )
+    monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
+    monkeypatch.delenv("KULE_HOST_EXEC_ENABLED", raising=False)
+    monkeypatch.delenv("KULE_HOST_EXEC_TARGET", raising=False)
+
+    assert main(["doctor", "--config", str(path)]) == 1
+    output = capsys.readouterr().out
+    assert "PASS host server-1: SSH key and known_hosts" in output
+    assert "FAIL host execution: timeout must be at least 15 seconds" in output
+    assert "FAIL host execution: enable gate missing" in output
+    assert "FAIL host execution: fixed SSH target missing or invalid" in output
+    assert "FAIL host execution: SSH id_ed25519 file missing" in output
+    assert "FAIL host execution: SSH known_hosts file missing" in output

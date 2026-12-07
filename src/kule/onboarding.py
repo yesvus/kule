@@ -162,10 +162,6 @@ def doctor(path: Path) -> int:
     else:
         print("PASS emergency stop is not engaged")
 
-    if is_host_exec_enabled(cfg) and cfg.tools.developer_enabled:
-        print("FAIL host execution: developer runtime cannot share host shell")
-        problems += 1
-
     if cfg.hosts:
         for host in cfg.hosts:
             host_problems = 0
@@ -191,6 +187,15 @@ def doctor(path: Path) -> int:
                 elif known_hosts.is_symlink() or not known_hosts.is_file():
                     print(f"FAIL host {host.host_id}: SSH known_hosts is not a regular file")
                     host_problems += 1
+                elif not (known_hosts.stat().st_mode & stat.S_IRUSR):
+                    print(f"FAIL host {host.host_id}: SSH known_hosts must be readable by owner")
+                    host_problems += 1
+                elif stat.S_IMODE(known_hosts.stat().st_mode) & 0o077:
+                    print(
+                        f"FAIL host {host.host_id}: "
+                        "SSH known_hosts must not have group or world permissions"
+                    )
+                    host_problems += 1
 
                 if host_problems == 0:
                     print(f"PASS host {host.host_id}: SSH key and known_hosts")
@@ -198,7 +203,12 @@ def doctor(path: Path) -> int:
                     problems += host_problems
             else:
                 print(f"SKIP host {host.host_id}: SSH preflight not applicable")
-    elif cfg.tools.exec_enabled:
+
+    if is_host_exec_enabled(cfg):
+        if cfg.tools.developer_enabled:
+            print("FAIL host execution: developer runtime cannot share host shell")
+            problems += 1
+
         from .tools.host_exec import _configured_target
 
         if cfg.tools.timeout_seconds < 15:

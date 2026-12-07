@@ -27,20 +27,19 @@ max_output_bytes = 65536
 # -----------------------------------------------------------------------------
 # Multi-host SSH inventory (optional)
 # -----------------------------------------------------------------------------
-# When one or more [[hosts]] entries are defined, Kule registers multi-host
-# tools: host_list and host_status are always available, while host_exec is
-# registered conditionally only when BOTH global [tools] exec_enabled = true
-# AND at least one host has exec_enabled = true (with non-empty exec_groups).
+# [[hosts]] is validated at config load and read by `kule doctor` for offline
+# preflight checks only. Multi-host tools (`host_list`, `host_status`) and
+# per-host routing or authorization for `host_exec` are planned and not
+# implemented yet; `host_exec` still runs against KULE_HOST_EXEC_TARGET.
 #
-# Multi-host execution security:
+# Notes:
 # - tools.exec_enabled defaults to false.
 # - Each host policy also has exec_enabled = false by default.
-# - Both server-level tools.exec_enabled = true AND per-host policy.exec_enabled = true
-#   (with non-empty exec_groups) are required for host_exec to be registered and enabled.
-# - Group authorization is checked per host:
-#   * read_groups: IdP groups authorized to see and check status of the host.
-#   * exec_groups: IdP groups authorized to execute scripts on the host.
-# - SSH private keys must be owner-readable with no group- or world-readable bits (for example, mode 0600).
+# - When [[hosts]] is set, host_exec is only registered when tools.exec_enabled = true,
+#   KULE_HOST_EXEC_ENABLED=1, and at least one host has policy.exec_enabled = true
+#   with non-empty policy.exec_groups.
+# - SSH key_path and known_hosts_path must be regular files, owner-readable,
+#   with no group or world permission bits (for example, mode 0600).
 
 # Example: macOS workstation (workstation-1)
 # [[hosts]]
