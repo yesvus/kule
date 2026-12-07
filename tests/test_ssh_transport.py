@@ -96,9 +96,9 @@ def test_ssh_transport_implements_protocol():
 def test_ssh_argv_is_hardened_and_portable(tmp_path: Path):
     host = _make_host(
         tmp_path,
-        "zombie",
+        "server-1",
         platform=HostPlatform.MACOS,
-        host="zombie.internal",
+        host="server-1.internal",
         user="operator",
         port=2222,
     )
@@ -120,13 +120,13 @@ def test_ssh_argv_is_hardened_and_portable(tmp_path: Path):
     assert "ServerAliveCountMax=1" in argv
     assert "-i" in argv and argv[argv.index("-i") + 1] == str(host.ssh.key_path)
     assert argv[-3] == "--"
-    assert argv[-2] == "operator@zombie.internal"
+    assert argv[-2] == "operator@server-1.internal"
     assert argv[-1] == "/bin/bash --noprofile --norc -s"
     assert "/usr/bin/timeout" not in " ".join(argv)
 
 
 async def test_ssh_missing_prereqs_fail_closed_without_leaking_paths(tmp_path: Path):
-    host = _make_host(tmp_path, "gurbet")
+    host = _make_host(tmp_path, "server-2")
     fake_ssh = _make_fake_ssh(tmp_path, "import sys; sys.exit(0)")
     transport = SshHostTransport(ssh_bin=fake_ssh)
 
@@ -148,12 +148,12 @@ async def test_ssh_missing_prereqs_fail_closed_without_leaking_paths(tmp_path: P
 
 
 async def test_ssh_macos_status_and_exec_no_gnu_timeout(tmp_path: Path):
-    """macOS ARM64 (Zombie) works without /usr/bin/timeout on the remote host."""
-    zombie = _make_host(
+    """macOS ARM64 (server-1) works without /usr/bin/timeout on the remote host."""
+    server_1 = _make_host(
         tmp_path,
-        "zombie",
+        "server-1",
         platform=HostPlatform.MACOS,
-        host="zombie.local",
+        host="server-1.local",
         user="macops",
         exec_enabled=True,
     )
@@ -170,35 +170,35 @@ if "/bin/bash --noprofile --norc -s" in cmd:
     assert "command -v timeout" in cmd
     assert "kill -TERM" in cmd
     script = sys.stdin.read()
-    assert "echo hello-zombie" in script
-    sys.stdout.write("hello-zombie token=ghp_1234567890123456789012345\\n")
+    assert "echo hello-server-1" in script
+    sys.stdout.write("hello-server-1 token=ghp_1234567890123456789012345\\n")
     sys.exit(0)
 sys.exit(1)
 """,
     )
     transport = SshHostTransport(ssh_bin=fake_ssh)
 
-    st = await transport.status(zombie, timeout_seconds=5)
-    assert st.host_id == "zombie"
+    st = await transport.status(server_1, timeout_seconds=5)
+    assert st.host_id == "server-1"
     assert st.transport == "ssh"
     assert st.platform is HostPlatform.MACOS
     assert st.reachable is True
     assert st.os_info == "Darwin 24.1.0 arm64"
 
     res = await transport.exec_script(
-        zombie, "echo hello-zombie", timeout_seconds=5, max_output_bytes=1024
+        server_1, "echo hello-server-1", timeout_seconds=5, max_output_bytes=1024
     )
-    assert res.host_id == "zombie"
+    assert res.host_id == "server-1"
     assert res.transport == "ssh"
     assert res.returncode == 0
     assert res.timed_out is False
-    assert "hello-zombie" in res.output
+    assert "hello-server-1" in res.output
     assert "ghp_1234567890123456789012345" not in res.output
     assert "[REDACTED]" in res.output
 
 
 async def test_ssh_kule_side_timeout_kills_hung_process(tmp_path: Path):
-    zombie = _make_host(tmp_path, "zombie", platform=HostPlatform.MACOS, exec_enabled=True)
+    server_1 = _make_host(tmp_path, "server-1", platform=HostPlatform.MACOS, exec_enabled=True)
     fake_ssh = _make_fake_ssh(
         tmp_path,
         """
@@ -208,18 +208,18 @@ time.sleep(30)
     )
     transport = SshHostTransport(ssh_bin=fake_ssh)
     res = await transport.exec_script(
-        zombie, "sleep 30", timeout_seconds=0.3, max_output_bytes=1024
+        server_1, "sleep 30", timeout_seconds=0.3, max_output_bytes=1024
     )
     assert res.timed_out is True
     assert res.returncode is None
     assert res.error is not None and "timed out" in res.error
 
     with pytest.raises(HostUnreachableError, match="timed out"):
-        await transport.status(zombie, timeout_seconds=0.3)
+        await transport.status(server_1, timeout_seconds=0.3)
 
 
 async def test_ssh_host_key_mismatch_and_offline_fail_closed(tmp_path: Path):
-    host = _make_host(tmp_path, "gurbet")
+    host = _make_host(tmp_path, "server-2")
 
     mismatch_ssh = _make_fake_ssh(
         tmp_path,
@@ -247,7 +247,7 @@ sys.exit(255)
 
 
 async def test_ssh_read_command_validation_and_truncation(tmp_path: Path):
-    host = _make_host(tmp_path, "gurbet")
+    host = _make_host(tmp_path, "server-2")
     fake_ssh = _make_fake_ssh(
         tmp_path,
         """
@@ -340,23 +340,23 @@ class FakeMultiHostTransport:
 
 
 def _two_host_cfg(make_cfg, tmp_path: Path, *, global_exec: bool = False, **tools):
-    gurbet = _make_host(
+    server_2 = _make_host(
         tmp_path,
-        "gurbet",
+        "server-2",
         platform=HostPlatform.LINUX,
         host="192.0.2.10",
-        user="gurbet-ops",
+        user="server-2-ops",
         read_groups=frozenset({"ops"}),
         exec_groups=frozenset({"ops-exec"}),
         exec_enabled=True,
         description="Primary Linux node",
     )
-    zombie = _make_host(
+    server_1 = _make_host(
         tmp_path,
-        "zombie",
+        "server-1",
         platform=HostPlatform.MACOS,
         host="192.0.2.20",
-        user="zombie-ops",
+        user="server-1-ops",
         read_groups=frozenset({"ops"}),
         exec_groups=frozenset({"ops-exec"}),
         exec_enabled=False,
@@ -374,7 +374,7 @@ def _two_host_cfg(make_cfg, tmp_path: Path, *, global_exec: bool = False, **tool
         description="Restricted host",
     )
     base = make_cfg(exec_enabled=global_exec, **tools)
-    return replace(base, hosts=(gurbet, zombie, secret_box))
+    return replace(base, hosts=(server_2, server_1, secret_box))
 
 
 async def test_host_list_returns_only_authorized_hosts_and_no_secrets(
@@ -393,18 +393,18 @@ async def test_host_list_returns_only_authorized_hosts_and_no_secrets(
         with pytest.raises(ToolError):
             await client.call_tool("host_list", {})
 
-    # Operator sees only gurbet and zombie — never secret-box, never key paths or IPs.
+    # Operator sees only server-2 and server-1 — never secret-box, never key paths or IPs.
     claims.value = OPERATOR
     async with Client(mcp) as client:
         res = await client.call_tool("host_list", {})
         hosts = res.data["hosts"]
-        assert [h["host_id"] for h in hosts] == ["gurbet", "zombie"]
+        assert [h["host_id"] for h in hosts] == ["server-2", "server-1"]
         raw_json = json.dumps(hosts)
         assert "secret-box" not in raw_json
         assert "id_ed25519" not in raw_json
         assert "known_hosts" not in raw_json
         assert "192.0.2." not in raw_json
-        assert "gurbet-ops" not in raw_json
+        assert "server-2-ops" not in raw_json
 
 
 async def test_two_host_status_routing_and_denials(make_cfg, claims, tmp_path: Path):
@@ -414,14 +414,14 @@ async def test_two_host_status_routing_and_denials(make_cfg, claims, tmp_path: P
 
     claims.value = OPERATOR
     async with Client(mcp) as client:
-        r1 = await client.call_tool("host_status", {"host_id": "gurbet"})
-        assert r1.data["host_id"] == "gurbet"
+        r1 = await client.call_tool("host_status", {"host_id": "server-2"})
+        assert r1.data["host_id"] == "server-2"
         assert r1.data["platform"] == "linux"
         assert r1.data["reachable"] is True
         assert "Linux" in r1.data["os_info"]
 
-        r2 = await client.call_tool("host_status", {"host_id": "zombie"})
-        assert r2.data["host_id"] == "zombie"
+        r2 = await client.call_tool("host_status", {"host_id": "server-1"})
+        assert r2.data["host_id"] == "server-1"
         assert r2.data["platform"] == "macos"
         assert r2.data["reachable"] is True
         assert "Darwin" in r2.data["os_info"]
@@ -432,12 +432,12 @@ async def test_two_host_status_routing_and_denials(make_cfg, claims, tmp_path: P
         with pytest.raises(ToolError):
             await client.call_tool("host_status", {"host_id": "secret-box"})
 
-    assert transport.status_calls == ["gurbet", "zombie"]
+    assert transport.status_calls == ["server-2", "server-1"]
 
     records = _read_audit(cfg.audit.path)
     assert any(
         r["event"] == "result"
-        and r.get("host_id") == "zombie"
+        and r.get("host_id") == "server-1"
         and r.get("transport") == "ssh"
         and r.get("request_id")
         for r in records
@@ -453,10 +453,10 @@ async def test_host_status_fails_closed_on_offline_and_host_key_mismatch(
     cfg = _two_host_cfg(make_cfg, tmp_path, global_exec=False)
     transport = FakeMultiHostTransport(
         fail_hosts={
-            "gurbet": HostKeyVerificationError(
-                "SSH host key verification failed for host 'gurbet'"
+            "server-2": HostKeyVerificationError(
+                "SSH host key verification failed for host 'server-2'"
             ),
-            "zombie": HostUnreachableError("host 'zombie' unreachable: connection refused"),
+            "server-1": HostUnreachableError("host 'server-1' unreachable: connection refused"),
         }
     )
     mcp = build_server(cfg, claims_getter=claims, host_transport=transport)
@@ -464,9 +464,9 @@ async def test_host_status_fails_closed_on_offline_and_host_key_mismatch(
     claims.value = OPERATOR
     async with Client(mcp) as client:
         with pytest.raises(ToolError, match="host key verification failed"):
-            await client.call_tool("host_status", {"host_id": "gurbet"})
+            await client.call_tool("host_status", {"host_id": "server-2"})
         with pytest.raises(ToolError, match="unreachable"):
-            await client.call_tool("host_status", {"host_id": "zombie"})
+            await client.call_tool("host_status", {"host_id": "server-1"})
 
     ok, _ = verify_audit(cfg.audit.path)
     assert ok
@@ -475,7 +475,7 @@ async def test_host_status_fails_closed_on_offline_and_host_key_mismatch(
 async def test_host_exec_default_off_globally_and_per_host_isolation(
     make_cfg, claims, tmp_path: Path
 ):
-    # 1. Global exec_enabled=False -> host_exec is not registered even when gurbet allows it.
+    # 1. Global exec_enabled=False -> host_exec is not registered even when server-2 allows it.
     cfg_off = _two_host_cfg(make_cfg, tmp_path, global_exec=False)
     transport = FakeMultiHostTransport()
     mcp_off = build_server(cfg_off, claims_getter=claims, host_transport=transport)
@@ -483,9 +483,9 @@ async def test_host_exec_default_off_globally_and_per_host_isolation(
     async with Client(mcp_off) as client:
         assert "host_exec" not in {t.name for t in await client.list_tools()}
         with pytest.raises(ToolError):
-            await client.call_tool("host_exec", {"host_id": "gurbet", "script": "id"})
+            await client.call_tool("host_exec", {"host_id": "server-2", "script": "id"})
 
-    # 2. Global exec_enabled=True: gurbet has exec_enabled=True, zombie has exec_enabled=False.
+    # 2. Global exec_enabled=True: server-2 has exec_enabled=True, server-1 has exec_enabled=False.
     cfg_on = _two_host_cfg(make_cfg, tmp_path, global_exec=True)
     mcp_on = build_server(cfg_on, claims_getter=claims, host_transport=transport)
 
@@ -499,25 +499,25 @@ async def test_host_exec_default_off_globally_and_per_host_isolation(
         async with Client(mcp_on) as client:
             assert "host_exec" not in {t.name for t in await client.list_tools()}
             with pytest.raises(ToolError):
-                await client.call_tool("host_exec", {"host_id": "gurbet", "script": "id"})
+                await client.call_tool("host_exec", {"host_id": "server-2", "script": "id"})
 
-    # Authorized caller can exec on gurbet, but NOT on zombie (exec_enabled=False) or secret-box.
+    # Authorized caller can exec on server-2, but NOT on server-1 (exec_enabled=False) or secret-box.
     claims.value = {"sub": "owner", "groups": ["ops", "ops-exec"]}
     async with Client(mcp_on) as client:
         assert "host_exec" in {t.name for t in await client.list_tools()}
 
         res = await client.call_tool(
-            "host_exec", {"host_id": "gurbet", "script": "id # private-canary-xyz"}
+            "host_exec", {"host_id": "server-2", "script": "id # private-canary-xyz"}
         )
-        assert res.data["host_id"] == "gurbet"
+        assert res.data["host_id"] == "server-2"
         assert res.data["transport"] == "ssh"
         assert res.data["returncode"] == 0
         assert "supersecrettoken12345" not in res.data["output"]
         assert "[REDACTED]" in res.data["output"]
 
-        # Per-host isolation: enabled on gurbet does NOT permit zombie.
+        # Per-host isolation: enabled on server-2 does NOT permit server-1.
         with pytest.raises(ToolError):
-            await client.call_tool("host_exec", {"host_id": "zombie", "script": "id"})
+            await client.call_tool("host_exec", {"host_id": "server-1", "script": "id"})
         # Wrong/unauthorized host denied.
         with pytest.raises(ToolError):
             await client.call_tool("host_exec", {"host_id": "secret-box", "script": "id"})
@@ -527,9 +527,9 @@ async def test_host_exec_default_off_globally_and_per_host_isolation(
         # Invalid script inputs rejected.
         for bad_script in ("", "   ", "x" * 16385, "echo \x00"):
             with pytest.raises(ToolError):
-                await client.call_tool("host_exec", {"host_id": "gurbet", "script": bad_script})
+                await client.call_tool("host_exec", {"host_id": "server-2", "script": bad_script})
 
-    assert transport.exec_calls == [("gurbet", "id # private-canary-xyz")]
+    assert transport.exec_calls == [("server-2", "id # private-canary-xyz")]
 
     audit_raw = cfg_on.audit.path.read_text()
     assert "private-canary-xyz" not in audit_raw
@@ -538,7 +538,7 @@ async def test_host_exec_default_off_globally_and_per_host_isolation(
     assert any(
         r["event"] == "result"
         and r.get("tool") == "host_exec"
-        and r.get("host_id") == "gurbet"
+        and r.get("host_id") == "server-2"
         and r.get("transport") == "ssh"
         and r.get("request_id")
         for r in records
@@ -546,7 +546,7 @@ async def test_host_exec_default_off_globally_and_per_host_isolation(
     assert any(
         r["event"] == "denied"
         and r.get("tool") == "host_exec"
-        and r.get("host_id") == "zombie"
+        and r.get("host_id") == "server-1"
         and r.get("transport") == "ssh"
         for r in records
     )
@@ -565,9 +565,9 @@ async def test_kill_switch_blocks_all_multi_host_tools(make_cfg, claims, tmp_pat
         with pytest.raises(ToolError, match="kill switch"):
             await client.call_tool("host_list", {})
         with pytest.raises(ToolError, match="kill switch"):
-            await client.call_tool("host_status", {"host_id": "gurbet"})
+            await client.call_tool("host_status", {"host_id": "server-2"})
         with pytest.raises(ToolError, match="kill switch"):
-            await client.call_tool("host_exec", {"host_id": "gurbet", "script": "id"})
+            await client.call_tool("host_exec", {"host_id": "server-2", "script": "id"})
 
     assert transport.status_calls == []
     assert transport.exec_calls == []
@@ -600,8 +600,8 @@ def test_single_host_v010_compatibility_when_no_hosts_configured(make_cfg, claim
 async def test_host_exec_not_registered_when_all_hosts_disable_exec(
     make_cfg, claims, tmp_path: Path
 ):
-    zombie = _make_host(tmp_path, "zombie", platform=HostPlatform.MACOS, exec_enabled=False)
-    cfg = replace(make_cfg(exec_enabled=True), hosts=(zombie,))
+    server_1 = _make_host(tmp_path, "server-1", platform=HostPlatform.MACOS, exec_enabled=False)
+    cfg = replace(make_cfg(exec_enabled=True), hosts=(server_1,))
     mcp = build_server(cfg, claims_getter=claims, host_transport=FakeMultiHostTransport())
     claims.value = {"sub": "owner", "groups": ["ops", "ops-exec"]}
     async with Client(mcp) as client:
@@ -610,7 +610,7 @@ async def test_host_exec_not_registered_when_all_hosts_disable_exec(
         assert "host_status" in names
         assert "host_exec" not in names
         with pytest.raises(ToolError):
-            await client.call_tool("host_exec", {"host_id": "zombie", "script": "id"})
+            await client.call_tool("host_exec", {"host_id": "server-1", "script": "id"})
 
 
 def test_host_exec_rejects_shared_developer_runtime(make_cfg, claims, tmp_path: Path):
@@ -632,16 +632,16 @@ async def test_host_exec_not_registered_when_exec_groups_empty(
 
     monkeypatch.setattr(srv.workspace, "register", lambda mcp, cfg: None)
     monkeypatch.setattr(srv.kubernetes, "register", lambda mcp, timeout_seconds: None)
-    zombie = _make_host(
+    server_1 = _make_host(
         tmp_path,
-        "zombie",
+        "server-1",
         platform=HostPlatform.MACOS,
         exec_groups=frozenset(),
         exec_enabled=True,
     )
     cfg = replace(
         make_cfg(exec_enabled=True, workspace_enabled=True, developer_enabled=True),
-        hosts=(zombie,),
+        hosts=(server_1,),
     )
     mcp = build_server(cfg, claims_getter=claims, host_transport=FakeMultiHostTransport())
     claims.value = {"sub": "owner", "groups": ["ops", "ops-exec"]}
@@ -676,7 +676,7 @@ async def test_remote_exec_command_portable_watchdog_terminates_child():
 
 
 async def test_ssh_timeout_preserves_partial_stdout_and_stderr(tmp_path: Path):
-    zombie = _make_host(tmp_path, "zombie", platform=HostPlatform.MACOS, exec_enabled=True)
+    server_1 = _make_host(tmp_path, "server-1", platform=HostPlatform.MACOS, exec_enabled=True)
     fake_ssh = _make_fake_ssh(
         tmp_path,
         """
@@ -690,7 +690,7 @@ time.sleep(30)
     )
     transport = SshHostTransport(ssh_bin=fake_ssh)
     res = await transport.exec_script(
-        zombie, "sleep 30", timeout_seconds=0.4, max_output_bytes=1024
+        server_1, "sleep 30", timeout_seconds=0.4, max_output_bytes=1024
     )
     assert res.timed_out is True
     assert res.returncode is None
@@ -698,7 +698,7 @@ time.sleep(30)
     assert "partial-err" in res.output
 
     read_res = await transport.read_command(
-        zombie, ["tail", "-f", "/dev/null"], timeout_seconds=0.4, max_output_bytes=1024
+        server_1, ["tail", "-f", "/dev/null"], timeout_seconds=0.4, max_output_bytes=1024
     )
     assert read_res.timed_out is True
     assert "partial-out" in read_res.output
@@ -707,7 +707,7 @@ time.sleep(30)
 async def test_ssh_non_executable_bin_and_subprocess_oserror_fail_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    host = _make_host(tmp_path, "gurbet")
+    host = _make_host(tmp_path, "server-2")
     non_exec = tmp_path / "non_exec_ssh"
     non_exec.write_text("#!/bin/sh\nexit 0\n")
     non_exec.chmod(0o644)
@@ -726,7 +726,7 @@ async def test_ssh_non_executable_bin_and_subprocess_oserror_fail_closed(
 
 
 async def test_ssh_exit_255_remote_script_not_misclassified(tmp_path: Path):
-    host = _make_host(tmp_path, "gurbet", exec_enabled=True)
+    host = _make_host(tmp_path, "server-2", exec_enabled=True)
 
     # 1. Remote script produces stdout and exits 255 -> ExecResult(returncode=255)
     script_with_stdout = _make_fake_ssh(
