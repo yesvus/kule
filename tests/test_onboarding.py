@@ -495,15 +495,22 @@ def test_doctor_multi_host_multiple_hosts_mixed_status(tmp_path, monkeypatch, ca
     workstation_key.write_text("workstation-1-key")
     workstation_key.chmod(0o600)
     workstation_kh = ssh_dir / "workstation_kh"
-    workstation_kh.write_text("workstation-1.local ssh-ed25519 AAAA...")
+    workstation_kh.write_text("workstation-1.example ssh-ed25519 AAAA...")
 
     # Server-1 has missing key
     server_key = ssh_dir / "nonexistent_server_key"
     server_kh = ssh_dir / "server_kh"
-    server_kh.write_text("server-1.internal ssh-ed25519 BBBB...")
+    server_kh.write_text("server-1.example ssh-ed25519 BBBB...")
 
-    _append_host_entry(path, "workstation-1", workstation_key, workstation_kh, platform="macos")
-    _append_host_entry(path, "server-1", server_key, server_kh, platform="linux")
+    _append_host_entry(
+        path,
+        "workstation-1",
+        workstation_key,
+        workstation_kh,
+        platform="macos",
+        host="workstation-1.example",
+    )
+    _append_host_entry(path, "server-1", server_key, server_kh, host="server-1.example")
 
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
@@ -588,7 +595,10 @@ def test_doctor_non_ssh_host_has_no_ssh_pass(tmp_path, monkeypatch, capsys):
     assert "PASS host server-1: SSH" not in capsys.readouterr().out
 
 
-def test_doctor_multi_host_rejects_developer_runtime_with_host_exec(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("host_exec_enabled", [False, True])
+def test_doctor_multi_host_developer_runtime_with_host_exec(
+    tmp_path, monkeypatch, capsys, host_exec_enabled
+):
     path = initialize(tmp_path)
     path.write_text(
         path.read_text().replace(
@@ -600,14 +610,29 @@ def test_doctor_multi_host_rejects_developer_runtime_with_host_exec(tmp_path, mo
     key_path.write_text("test-key")
     key_path.chmod(0o600)
     known_hosts_path = tmp_path / "known_hosts"
-    known_hosts_path.write_text("server-1.internal ssh-ed25519 AAAA...")
-    _append_host_entry(path, "server-1", key_path, known_hosts_path, exec_enabled=True)
+    known_hosts_path.write_text(
+        "server-1.example ssh-ed25519 AAAA...\nworkstation-1.example ssh-ed25519 BBBB..."
+    )
+    _append_host_entry(
+        path,
+        "server-1",
+        key_path,
+        known_hosts_path,
+        host="server-1.example",
+        exec_enabled=host_exec_enabled,
+    )
+    _append_host_entry(
+        path, "workstation-1", key_path, known_hosts_path, host="workstation-1.example"
+    )
     monkeypatch.setenv("KULE_OIDC_CLIENT_SECRET", "test-secret")
     monkeypatch.setenv("KULE_JWT_SIGNING_KEY", "x" * 48)
     monkeypatch.setenv("KULE_WORKSPACE_API_URL", "https://localhost:6443")
     monkeypatch.setenv("KULE_WORKSPACE_POD", "workspace-1")
     monkeypatch.setenv("KULE_WORKSPACE_APPROVED_POD", "workspace-1")
 
-    assert main(["doctor", "--config", str(path)]) == 1
+    expected_failures = int(host_exec_enabled)
+    assert main(["doctor", "--config", str(path)]) == expected_failures
     output = capsys.readouterr().out
-    assert output.count("FAIL host execution: developer runtime cannot share host shell") == 1
+    assert output.count("FAIL host execution: developer runtime cannot share host shell") == (
+        expected_failures
+    )

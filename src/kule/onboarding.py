@@ -162,7 +162,10 @@ def doctor(path: Path) -> int:
     else:
         print("PASS emergency stop is not engaged")
 
-    if cfg.tools.exec_enabled and cfg.tools.developer_enabled:
+    host_exec_enabled = cfg.tools.exec_enabled and (
+        not cfg.hosts or any(host.policy.exec_enabled for host in cfg.hosts)
+    )
+    if host_exec_enabled and cfg.tools.developer_enabled:
         print("FAIL host execution: developer runtime cannot share host shell")
         problems += 1
 

@@ -75,7 +75,7 @@ platform = "macos"
 description = "macOS developer workstation"
 
 [hosts.ssh]
-host = "workstation-1.local"
+host = "workstation-1.example"
 user = "operator"
 port = 22
 key_path = "/var/run/kule-host-ssh/workstation-1_id_ed25519"
@@ -94,7 +94,7 @@ platform = "linux"
 description = "Linux production host"
 
 [hosts.ssh]
-host = "server-1.internal"
+host = "server-1.example"
 user = "kule"
 port = 22
 key_path = "/var/run/kule-host-ssh/server-1_id_ed25519"
