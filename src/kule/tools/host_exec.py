@@ -12,7 +12,7 @@ from pathlib import Path
 from fastmcp import FastMCP
 
 from ..authz import EXEC
-from ..config import Config
+from ..config import Config, is_host_exec_enabled
 from ..redact import redact_text
 
 _KEY = Path("/var/run/kule-host-ssh/id_ed25519")
@@ -219,7 +219,7 @@ async def _run(script: bytes, seconds: int | float, max_bytes: int) -> dict:
 
 
 def register(mcp: FastMCP, cfg: Config) -> None:
-    if not cfg.tools.exec_enabled or os.environ.get("KULE_HOST_EXEC_ENABLED") != "1":
+    if not is_host_exec_enabled(cfg) or os.environ.get("KULE_HOST_EXEC_ENABLED") != "1":
         return
     _configured_target()
     if cfg.tools.developer_enabled:

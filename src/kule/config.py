@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -112,7 +113,7 @@ class ToolsConfig:
     workspace_enabled: bool = False
     developer_enabled: bool = False
     # General Developer/PR-worker activation stays off until ops#731 proves the
-    # shared Tezgah UID/HOME no longer exposes operator credentials.
+    # shared workspace UID/HOME no longer exposes operator credentials.
     developer_isolation_verified: bool = False
     breakglass_enabled: bool = False
     breakglass_max_ttl_seconds: int = 900
@@ -134,6 +135,16 @@ class Config:
     def host_registry(self) -> HostRegistry:
         """Return an immutable HostRegistry built from configured hosts."""
         return HostRegistry(self.hosts)
+
+
+def is_host_exec_enabled(cfg: Config, hosts: Iterable[HostConfig] | None = None) -> bool:
+    """Return True when config enables host_exec (plus an exec host for multi-host)."""
+    if not cfg.tools.exec_enabled:
+        return False
+    targets = cfg.hosts if hosts is None else hosts
+    if hosts is None and not cfg.hosts:
+        return True
+    return any(host.policy.exec_enabled and bool(host.policy.exec_groups) for host in targets)
 
 
 def _section(data: dict, name: str) -> dict:
