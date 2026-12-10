@@ -17,6 +17,21 @@ def _name_pattern(names: tuple[str, ...]) -> re.Pattern[str]:
     )
 
 
+def _tracked_name_matches(root: Path, paths: list[str], pattern: re.Pattern[str]) -> list[str]:
+    matches = []
+    for name in filter(None, paths):
+        if pattern.search(name):
+            matches.append(name)
+            continue
+        try:
+            contents = (root / name).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        if pattern.search(contents):
+            matches.append(name)
+    return matches
+
+
 def test_tracked_files_use_neutral_infrastructure_names():
     paths = subprocess.run(
         ["git", "ls-files", "-z"],
@@ -26,15 +41,19 @@ def test_tracked_files_use_neutral_infrastructure_names():
         text=True,
     ).stdout.split("\0")
     pattern = _name_pattern(tuple(word[::-1] for word in _FORBIDDEN))
-    matches = []
-    for name in filter(None, paths):
-        try:
-            contents = (_REPOSITORY_ROOT / name).read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue
-        if pattern.search(contents):
-            matches.append(name)
+    matches = _tracked_name_matches(_REPOSITORY_ROOT, paths, pattern)
     assert matches == [], f"private infrastructure names found in tracked files: {matches}"
+
+
+def test_tracked_name_scan_detects_private_name_in_path(tmp_path):
+    pattern = _name_pattern(("node-a",))
+    flagged_path = "node-a.example.internal/config.bin"
+    neutral_path = "node-b.example.internal/config.bin"
+    for path in (flagged_path, neutral_path):
+        target = tmp_path / path
+        target.parent.mkdir()
+        target.write_bytes(b"\xff")
+    assert _tracked_name_matches(tmp_path, [flagged_path, neutral_path], pattern) == [flagged_path]
 
 
 def test_name_pattern_matches_only_whole_words():
