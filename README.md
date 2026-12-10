@@ -69,7 +69,7 @@ Kule is being developed as three components in one repository:
 | **Agent** | Local host operations and agent-enforced execution policy |
 | **Protocol** | Versioned, authenticated communication between Hub and Agent |
 
-**Development status:** The current server supports authorized operations on a configured host. Multi-host enrollment and the dedicated Hub–Agent transport are under development. The `hub/`, `agent/`, and `protocol/` directories currently contain architecture documentation.
+**Development status:** The current server supports authorized operations on an explicit inventory of SSH hosts. Multi-host enrollment and the dedicated Hub–Agent transport are under development. The `hub/`, `agent/`, and `protocol/` directories currently contain architecture documentation.
 
 See [Architecture](docs/architecture/host-control-monorepo.md) for the technical design.
 

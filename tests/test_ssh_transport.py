@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import shlex
+import shutil
 import stat
 import sys
 from dataclasses import replace
@@ -631,26 +634,33 @@ def test_host_exec_rejects_shared_developer_runtime(make_cfg, claims, tmp_path: 
         build_server(cfg, claims_getter=claims, host_transport=FakeMultiHostTransport())
 
 
-async def test_remote_exec_command_portable_watchdog_terminates_child():
-    """Portable remote wrapper enforces timeout even when `timeout` binary is absent."""
-    import asyncio
-
-    cmd = _remote_exec_command(0.5)
-    assert "/usr/bin/timeout" not in cmd
+@pytest.mark.parametrize(
+    ("trap", "expected_output"),
+    [
+        ("trap 'echo child-received-term; exit 0' TERM", b"child-received-term"),
+        ("trap '' TERM", b""),
+    ],
+    ids=["term", "kill"],
+)
+async def test_remote_exec_without_timeout_terminates_foreground_child(
+    tmp_path: Path, trap: str, expected_output: bytes
+):
+    # The wrapper and its script can find sleep, while timeout is absent by construction.
+    (tmp_path / "sleep").symlink_to(shutil.which("sleep"))
+    script = (
+        f"/bin/bash -c {shlex.quote(f'{trap}; echo child-started; sleep 6; echo child-survived')}"
+    )
 
     proc = await asyncio.create_subprocess_shell(
-        cmd,
+        _remote_exec_command(0.5),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env={"PATH": "/usr/bin:/bin"},
+        env={"PATH": str(tmp_path)},
     )
-    stdout, _ = await asyncio.wait_for(
-        proc.communicate(b"echo before-sleep\nsleep 10\necho after-sleep\n"),
-        timeout=5.0,
-    )
-    assert b"before-sleep" in stdout
-    assert b"after-sleep" not in stdout
+    stdout, _ = await asyncio.wait_for(proc.communicate(script.encode()), timeout=5)
+
+    assert stdout.splitlines() == [b"child-started"] + expected_output.splitlines()
     assert proc.returncode != 0
 
 

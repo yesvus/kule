@@ -27,17 +27,10 @@ max_output_bytes = 65536
 # -----------------------------------------------------------------------------
 # Multi-host SSH inventory (optional)
 # -----------------------------------------------------------------------------
-# [[hosts]] is validated at config load and read by `kule doctor` for offline
-# preflight checks only. Multi-host tools (`host_list`, `host_status`) and
-# per-host routing or authorization for `host_exec` are planned and not
-# implemented yet; `host_exec` still runs against KULE_HOST_EXEC_TARGET.
-#
-# Notes:
-# - tools.exec_enabled defaults to false.
-# - Each host policy also has exec_enabled = false by default.
-# - When [[hosts]] is set, host_exec is only registered when tools.exec_enabled = true,
-#   KULE_HOST_EXEC_ENABLED=1, and at least one host has policy.exec_enabled = true
-#   with non-empty policy.exec_groups.
+# [[hosts]] enables host_list and host_status for authorized callers.
+# With an inventory, host_exec routes scripts by host_id when tools.exec_enabled
+# is true and at least one host opts in with policy.exec_enabled and exec_groups.
+# Global and per-host execution both default to false.
 # - SSH key_path and known_hosts_path must be regular files, owner-readable,
 #   with no group or world permission bits (for example, mode 0600).
 

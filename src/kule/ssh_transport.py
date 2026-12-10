@@ -29,24 +29,26 @@ _MINIMAL_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "LANG": "C.UTF-
 def _remote_exec_command(timeout_seconds: float) -> str:
     """Build a portable remote bash command with a remote-side timeout bound.
 
-    Uses ``timeout`` when available in PATH (Linux and macOS with coreutils),
-    and falls back to a POSIX ``sh`` watchdog (``SIGTERM`` after
-    ``ceil(timeout_seconds)``, ``SIGKILL`` 2s later) on stock macOS ARM64.
+    Uses ``timeout`` when available. The Bash watchdog uses job control to
+    create a process group without requiring setsid or Python on the target.
     """
     bound = max(1, math.ceil(timeout_seconds))
     return (
-        "/bin/sh -c '"
+        "/bin/bash --noprofile --norc -c '"
         "if command -v timeout >/dev/null 2>&1; then "
         f"exec timeout -k 2 {bound} /bin/bash --noprofile --norc -s; "
         "fi; "
         "exec 3<&0; "
+        "set -m; "
         "/bin/bash --noprofile --norc -s <&3 3<&- & "
-        "child=$!; "
-        f'( sleep {bound}; kill -TERM "$child" 2>/dev/null; '
-        'sleep 2; kill -KILL "$child" 2>/dev/null ) </dev/null >/dev/null 2>&1 & '
+        "child=$!; set +m; "
+        f'( sleep {bound}; kill -TERM -- "-$child" || exit; '
+        'sleep 2; kill -KILL -- "-$child" ) </dev/null >/dev/null 2>&1 & '
         "watchdog=$!; "
-        'wait "$child"; rc=$?; '
-        'kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null; '
+        'wait "$child" 2>/dev/null; rc=$?; '
+        # Keep the watchdog alive if any descendants still need the KILL signal.
+        'if ! kill -0 -- "-$child" 2>/dev/null; then kill "$watchdog" 2>/dev/null; fi; '
+        'wait "$watchdog" 2>/dev/null; '
         'exit "$rc"\''
     )
 
@@ -146,9 +148,9 @@ class SshHostTransport:
 
     Timeouts are enforced on both sides: Kule cancels and terminates the local
     SSH client on ``timeout_seconds``, and ``exec_script`` wraps the remote bash
-    process in a portable ``timeout`` / POSIX ``sh`` watchdog. Note on residual
+    process in a portable ``timeout`` / Bash process-group watchdog. Note on residual
     remote-process behavior: terminating the local SSH client or sending
-    ``SIGTERM``/``SIGKILL`` to the remote ``/bin/bash`` child does not
+    ``SIGTERM``/``SIGKILL`` to the remote process group does not
     guarantee termination of detached background jobs or grandchildren spawned by
     a script into separate sessions or process groups.
     """
@@ -416,7 +418,7 @@ class SshHostTransport:
         """Execute a bounded Bash script over SSH with both local and remote timeouts.
 
         Residual remote-process behavior: killing the local SSH client or
-        sending ``SIGTERM``/``SIGKILL`` to the remote ``/bin/bash`` child does
+        sending ``SIGTERM``/``SIGKILL`` to the remote process group does
         not guarantee termination of detached background jobs or grandchildren
         spawned into separate sessions/process groups.
         """
