@@ -27,7 +27,7 @@ kule serve --config config.toml
 
 ## Host execution
 
-Host execution is disabled by default. Without a `[[hosts]]` inventory, enabling `host_exec` requires `tools.exec_enabled = true`, `KULE_HOST_EXEC_ENABLED=1`, and a fixed `KULE_HOST_EXEC_TARGET=user@host` (DNS hostname or IPv4 address). Set `tools.timeout_seconds` to at least 15 and keep `tools.developer_enabled = false`. Use a restricted SSH account, a dedicated identity and pinned known-hosts file under `/var/run/kule-host-ssh/`, and an approved `auth.exec_group`.
+Host execution is disabled by default. Without a `[[hosts]]` inventory, enabling `host_exec` requires `tools.exec_enabled = true`, `KULE_HOST_EXEC_ENABLED=1`, and a fixed `KULE_HOST_EXEC_TARGET=user@host` (DNS hostname or IPv4 address). Set `tools.timeout_seconds` to at least 15 and keep `tools.developer_enabled = false`. Use a restricted SSH account, a dedicated identity and pinned known-hosts file under `/var/run/kule-host-ssh/`, and require callers to belong to both `auth.required_group` and `auth.exec_group`.
 
 ## Multi-host inventory (`[[hosts]]`)
 
@@ -55,7 +55,9 @@ Each host entry supports the following tables and keys:
 
 ### Multi-host execution
 
-With an inventory, `host_exec` takes `host_id` and `script` and uses that host's SSH identity, known-hosts file and execution policy. Set `tools.exec_enabled = true`, keep `tools.developer_enabled = false`, and opt at least one host in with `policy.exec_enabled = true` and non-empty `policy.exec_groups`. The caller must pass the server's execution policy and the target host's group check.
+With an inventory, `host_exec` takes `host_id` and `script` and uses that host's SSH identity, known-hosts file and execution policy. Set `tools.exec_enabled = true` and `KULE_HOST_EXEC_ENABLED=1`, keep `tools.developer_enabled = false`, and opt at least one host in with `policy.exec_enabled = true` and non-empty `policy.exec_groups`. Callers must belong to `auth.required_group` for tool access. Per-host execution additionally requires membership in `auth.exec_group` and at least one group in the target host’s `policy.exec_groups`.
+
+With an inventory, `tools.timeout_seconds` must be greater than 2 seconds. Both `host_status` and `host_exec` reserve 2 seconds of that deadline for SSH teardown.
 
 `kule doctor` still runs the single-target execution checks when execution is enabled, including the environment gate and fixed-target check.
 

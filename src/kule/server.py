@@ -5,13 +5,17 @@ from __future__ import annotations
 import os
 from typing import Any
 
+import mcp_types as mt
 from fastmcp import FastMCP, settings
 from fastmcp.server.auth import AuthProvider
 from fastmcp.server.auth.oidc_proxy import OIDCProxy
+from fastmcp.server.middleware.middleware import CallNext, Middleware, MiddlewareContext
+from fastmcp.tools.base import ToolResult
 
 from .audit import AuditLog
 from .authz import Policy
 from .config import Config, validate_single_host_integrations
+from .hosts import _validate_host_id
 from .integrations import IntegrationRegistry
 from .middleware import ClaimsGetter, OperatorMiddleware, claims_from_request
 from .tools import (
@@ -31,6 +35,26 @@ INSTRUCTIONS = (
     "caller's identity-provider groups and written to an audit log. Prefer read "
     "tools; ask the user before any tool that changes state."
 )
+
+
+class _HostIdMiddleware(Middleware):
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        args = context.message.arguments
+        if context.message.name in {"host_status", "host_exec"} and args and "host_id" in args:
+            try:
+                _validate_host_id(args["host_id"])
+            except ValueError:
+                # Authorize and audit the rejected request without recording the invalid ID.
+                sanitized = dict(args)
+                del sanitized["host_id"]
+                context = context.copy(
+                    message=context.message.model_copy(update={"arguments": sanitized})
+                )
+        return await call_next(context)
 
 
 class AuthentikRefreshOIDCProxy(OIDCProxy):
@@ -111,7 +135,7 @@ def build_server(
         name="kule",
         instructions=INSTRUCTIONS,
         auth=auth,
-        middleware=[middleware],
+        middleware=[_HostIdMiddleware(), middleware] if host_registry else [middleware],
     )
     basic.register(mcp, cfg, claims_getter, policy)
     if host_registry is not None:

@@ -12,15 +12,17 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fastmcp import Client
+from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 from helpers import OPERATOR, OUTSIDER
 
 from kule.audit import verify as verify_audit
+from kule.authz import Policy
+from kule.config import ConfigError
 from kule.hosts import HostConfig, HostPlatform, HostPolicy, HostTransportType, SshTargetConfig
 from kule.server import build_server
 from kule.ssh_transport import SshHostTransport, _remote_exec_command
-from kule.tools.hosts import _bounded_exec_timeout
+from kule.tools.hosts import _ssh_timeout, register
 from kule.transport import (
     ExecResult,
     HostKeyVerificationError,
@@ -285,6 +287,8 @@ class FakeMultiHostTransport:
 
     def __init__(self, *, fail_hosts: dict[str, Exception] | None = None) -> None:
         self.status_calls: list[str] = []
+        self.status_timeouts: list[float] = []
+        self.exec_limits: list[tuple[float, int]] = []
         self.exec_calls: list[tuple[str, str]] = []
         self.fail_hosts = fail_hosts or {}
 
@@ -294,6 +298,7 @@ class FakeMultiHostTransport:
 
     async def status(self, host: HostConfig, *, timeout_seconds: float) -> HostStatus:
         self.status_calls.append(host.host_id)
+        self.status_timeouts.append(timeout_seconds)
         if host.host_id in self.fail_hosts:
             raise self.fail_hosts[host.host_id]
         os_info = (
@@ -332,6 +337,7 @@ class FakeMultiHostTransport:
         max_output_bytes: int,
     ) -> ExecResult:
         self.exec_calls.append((host.host_id, script))
+        self.exec_limits.append((timeout_seconds, max_output_bytes))
         if host.host_id in self.fail_hosts:
             raise self.fail_hosts[host.host_id]
         return ExecResult(
@@ -480,8 +486,9 @@ async def test_host_status_fails_closed_on_offline_and_host_key_mismatch(
 
 
 async def test_host_exec_default_off_globally_and_per_host_isolation(
-    make_cfg, claims, tmp_path: Path
+    make_cfg, claims, tmp_path: Path, monkeypatch
 ):
+    monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
     # 1. Global exec_enabled=False -> host_exec is not registered even when server-1 allows it.
     cfg_off = _two_host_cfg(make_cfg, tmp_path, global_exec=False)
     transport = FakeMultiHostTransport()
@@ -561,7 +568,10 @@ async def test_host_exec_default_off_globally_and_per_host_isolation(
     assert ok and count == len(records)
 
 
-async def test_kill_switch_blocks_all_multi_host_tools(make_cfg, claims, tmp_path: Path):
+async def test_kill_switch_blocks_all_multi_host_tools(
+    make_cfg, claims, tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
     cfg = _two_host_cfg(make_cfg, tmp_path, global_exec=True)
     transport = FakeMultiHostTransport()
     mcp = build_server(cfg, claims_getter=claims, host_transport=transport)
@@ -605,8 +615,9 @@ def test_single_host_v010_compatibility_when_no_hosts_configured(make_cfg, claim
 
 
 async def test_host_exec_not_registered_when_all_hosts_disable_exec(
-    make_cfg, claims, tmp_path: Path
+    make_cfg, claims, tmp_path: Path, monkeypatch
 ):
+    monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
     workstation_1 = _make_host(
         tmp_path, "workstation-1", platform=HostPlatform.MACOS, exec_enabled=False
     )
@@ -622,7 +633,8 @@ async def test_host_exec_not_registered_when_all_hosts_disable_exec(
             await client.call_tool("host_exec", {"host_id": "workstation-1", "script": "id"})
 
 
-def test_host_exec_rejects_shared_developer_runtime(make_cfg, claims, tmp_path: Path):
+def test_host_exec_rejects_shared_developer_runtime(make_cfg, claims, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
     cfg = _two_host_cfg(
         make_cfg,
         tmp_path,
@@ -766,8 +778,100 @@ sys.exit(255)
 
 
 def test_bounded_exec_timeout_is_monotonic():
-    inputs = [0.5, 1.0, 5.0, 6.0, 9.0, 9.9, 10.0, 10.1, 30.0, 95.0, 120.0]
-    outputs = [_bounded_exec_timeout(x) for x in inputs]
+    inputs = [2.01, 5.0, 6.0, 9.0, 9.9, 10.0, 10.1, 30.0, 95.0, 110.0]
+    outputs = [_ssh_timeout(x) for x in inputs]
     assert outputs == sorted(outputs)
-    assert outputs[0] == 1.0
-    assert outputs[-1] == 90.0
+    assert outputs[0] == pytest.approx(0.01)
+    assert outputs[-1] == 108.0
+
+
+@pytest.mark.parametrize("enabled", [None, "0", "1"])
+async def test_multi_host_exec_environment_gate(make_cfg, claims, tmp_path, monkeypatch, enabled):
+    if enabled is None:
+        monkeypatch.delenv("KULE_HOST_EXEC_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", enabled)
+    cfg = _two_host_cfg(make_cfg, tmp_path, global_exec=True)
+    claims.value = {"sub": "owner", "groups": ["ops", "ops-exec"]}
+    async with Client(build_server(cfg, claims_getter=claims)) as client:
+        names = {tool.name for tool in await client.list_tools()}
+    assert {"host_list", "host_status"} <= names
+    assert ("host_exec" in names) == (enabled == "1")
+
+
+async def test_invalid_multi_host_ids_rejected_before_transport(
+    make_cfg, claims, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
+    cfg = _two_host_cfg(make_cfg, tmp_path, global_exec=True)
+    transport = FakeMultiHostTransport()
+    claims.value = {"sub": "owner", "groups": ["ops", "ops-exec"]}
+    invalid_ids = ("x" * 65, "server/1", "server..1")
+    async with Client(build_server(cfg, claims_getter=claims, host_transport=transport)) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+        for name in ("host_status", "host_exec"):
+            schema = tools[name].input_schema["properties"]["host_id"]
+            assert schema["maxLength"] == 64
+            assert schema["pattern"]
+            for host_id in invalid_ids:
+                args = {"host_id": host_id}
+                if name == "host_exec":
+                    args["script"] = "id"
+                with pytest.raises(ToolError, match="not authorized"):
+                    await client.call_tool(name, args)
+    assert transport.status_calls == transport.exec_calls == []
+    records = _read_audit(cfg.audit.path)
+    assert len(records) == 2 * len(invalid_ids)
+    assert all(record["reason"] == "missing host_id" for record in records)
+    audit_text = cfg.audit.path.read_text()
+    assert all(host_id not in audit_text for host_id in invalid_ids)
+
+
+async def test_ssh_midline_no_matching_host_key(tmp_path):
+    host = _make_host(tmp_path, "server-1")
+    fake_ssh = _make_fake_ssh(
+        tmp_path,
+        "import sys\n"
+        'sys.stderr.write("Unable to negotiate: no matching host key type found.\\n")\n'
+        "sys.exit(255)\n",
+    )
+    with pytest.raises(HostKeyVerificationError):
+        await SshHostTransport(ssh_bin=fake_ssh).status(host, timeout_seconds=5)
+
+
+@pytest.mark.parametrize(
+    ("deadline", "output_limit", "expected_cap"),
+    [(2.25, 64, 64), (110, 1024, 128), (30, 32768, 2048)],
+)
+async def test_multi_host_transport_limits(
+    make_cfg, claims, tmp_path, monkeypatch, deadline, output_limit, expected_cap
+):
+    monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
+    cfg = _two_host_cfg(
+        make_cfg,
+        tmp_path,
+        global_exec=True,
+        timeout_seconds=deadline,
+        max_output_bytes=output_limit,
+    )
+    transport = FakeMultiHostTransport()
+    claims.value = {"sub": "owner", "groups": ["ops", "ops-exec"]}
+    # Register with the lower cap directly so middleware's response budget
+    # does not obscure the cap sent to the transport.
+    mcp = FastMCP("host-limits")
+    policy = Policy(required_group="ops", exec_group="ops-exec", exec_enabled=True)
+    register(mcp, cfg, claims, policy, cfg.host_registry(), transport)
+    async with Client(mcp) as client:
+        await client.call_tool("host_status", {"host_id": "server-1"})
+        await client.call_tool("host_exec", {"host_id": "server-1", "script": "id"})
+    assert transport.status_timeouts == [deadline - 2]
+    assert transport.exec_limits == [(deadline - 2, expected_cap)]
+
+
+@pytest.mark.parametrize("deadline", [1, 2, float("inf"), float("nan")])
+def test_multi_host_registration_rejects_timeout_without_teardown_margin(
+    make_cfg, claims, tmp_path, deadline
+):
+    cfg = _two_host_cfg(make_cfg, tmp_path, timeout_seconds=deadline)
+    with pytest.raises(ConfigError, match=r"tools.timeout_seconds .* greater than 2 seconds"):
+        build_server(cfg, claims_getter=claims, host_transport=FakeMultiHostTransport())

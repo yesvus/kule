@@ -57,7 +57,6 @@ _HOST_KEY_ERROR_MARKERS = (
     "host key verification failed",
     "remote host identification has changed",
     "offending",
-    "no matching host key",
     "are you sure you want to continue connecting",
 )
 
@@ -320,7 +319,10 @@ class SshHostTransport:
             return
         stderr_text = stderr_bytes.decode("utf-8", errors="replace")
         lines = [line.strip().lower() for line in stderr_text.splitlines() if line.strip()]
-        if any(line.startswith(_HOST_KEY_ERROR_MARKERS) for line in lines):
+        if any(
+            "no matching host key" in line or line.startswith(_HOST_KEY_ERROR_MARKERS)
+            for line in lines
+        ):
             raise HostKeyVerificationError(
                 f"SSH host key verification failed for host '{host.host_id}'"
             )
