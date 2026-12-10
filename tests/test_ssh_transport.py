@@ -827,6 +827,34 @@ async def test_invalid_multi_host_ids_rejected_before_transport(
     assert all(host_id not in audit_text for host_id in invalid_ids)
 
 
+@pytest.mark.parametrize("host_id", [123, True, None])
+async def test_non_string_multi_host_ids_rejected_before_transport(
+    make_cfg, claims, tmp_path, monkeypatch, host_id
+):
+    monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
+    cfg = _two_host_cfg(make_cfg, tmp_path, global_exec=True)
+    transport = FakeMultiHostTransport()
+    claims.value = {"sub": "owner", "groups": ["ops", "ops-exec"]}
+    async with Client(build_server(cfg, claims_getter=claims, host_transport=transport)) as client:
+        for name in ("host_status", "host_exec"):
+            args: dict[str, object] = {"host_id": host_id}
+            if name == "host_exec":
+                args["script"] = "id"
+            with pytest.raises(ToolError, match="not authorized") as exc_info:
+                await client.call_tool(name, args)
+            assert str(host_id) not in str(exc_info.value)
+    assert transport.status_calls == transport.exec_calls == []
+    records = _read_audit(cfg.audit.path)
+    assert len(records) == 2
+    assert all(
+        record["event"] == "denied"
+        and record["reason"] == "missing host_id"
+        and "host_id" not in record
+        and "host_id" not in record["args"]
+        for record in records
+    )
+
+
 async def test_ssh_midline_no_matching_host_key(tmp_path):
     host = _make_host(tmp_path, "server-1")
     fake_ssh = _make_fake_ssh(

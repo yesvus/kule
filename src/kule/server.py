@@ -45,9 +45,14 @@ class _HostIdMiddleware(Middleware):
     ) -> ToolResult:
         args = context.message.arguments
         if context.message.name in {"host_status", "host_exec"} and args and "host_id" in args:
-            try:
-                _validate_host_id(args["host_id"])
-            except ValueError:
+            host_id = args["host_id"]
+            valid = isinstance(host_id, str)
+            if valid:
+                try:
+                    _validate_host_id(host_id)
+                except (TypeError, ValueError):
+                    valid = False
+            if not valid:
                 # Authorize and audit the rejected request without recording the invalid ID.
                 sanitized = dict(args)
                 del sanitized["host_id"]
