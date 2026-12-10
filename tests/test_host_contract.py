@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
 
@@ -155,6 +156,17 @@ def test_host_config_rejects_invalid_host_id(bad_id):
 def test_ssh_target_rejects_wildcard_and_arbitrary_addresses(bad_addr):
     with pytest.raises(ValueError, match="ssh.host"):
         _host(address=bad_addr)
+
+
+@pytest.mark.parametrize("address", ["0", "00", "0.0.0", "0x0"])
+def test_ssh_target_rejects_legacy_ipv4_wildcards(address):
+    with pytest.raises(ValueError, match="unspecified wildcard address"):
+        _host(address=address)
+
+
+@pytest.mark.parametrize("address", ["node-a.example.internal", "203.0.113.10"])
+def test_ssh_target_accepts_explicit_addresses(address):
+    assert _host(address=address).ssh.host == address
 
 
 @pytest.mark.parametrize("bad_user", ["", "-o", "a@b", "user*", "bad user", "1user"])
@@ -748,6 +760,32 @@ async def test_middleware_ignores_caller_supplied_grant_id_and_digests_custom_ho
     assert call_event["args"]["script_valid"] is True
     assert isinstance(call_event["args"]["script_sha256"], str)
     assert call_event["args"]["host_id"] == "host-a"
+
+
+async def test_kill_switch_audits_custom_host_exec_tags(make_cfg, claims):
+    cfg = replace(make_cfg(exec_enabled=True), hosts=(_host("host-a", exec_enabled=True),))
+    mcp = build_server(cfg, claims_getter=claims)
+    claims.value = {"sub": "u1", "groups": ["ops", "ops-exec", "exec-alpha"]}
+
+    @mcp.tool(tags={EXEC, HOST_SCOPED})
+    async def custom_host_run(host_id: str, script: str) -> dict:
+        return {"host_id": host_id}
+
+    args = {"host_id": "host-a", "script": "echo audit-test"}
+    async with Client(mcp) as client:
+        result = await client.call_tool("custom_host_run", args)
+        assert result.data == {"host_id": "host-a"}
+        cfg.kill_switch_path.touch()
+        with pytest.raises(ToolError, match="kill switch"):
+            await client.call_tool("custom_host_run", args)
+
+    raw_audit = cfg.audit.path.read_text()
+    event = json.loads(raw_audit.splitlines()[-1])
+    assert event["reason"] == "kill switch"
+    assert set(event["tags"]) == {EXEC, HOST_SCOPED}
+    assert event["args"]["script_valid"] is True
+    assert event["args"]["script_sha256"]
+    assert "echo audit-test" not in raw_audit
 
 
 async def test_middleware_denies_unsupported_tiers_and_integration_tags_on_host_scoped(

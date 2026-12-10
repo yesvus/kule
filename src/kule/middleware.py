@@ -227,22 +227,24 @@ class OperatorMiddleware(Middleware):
         call_id = uuid.uuid4().hex[:16]
         name = context.message.name
         args = dict(context.message.arguments or {})
-        audit_args = _audit_arguments(name, args)
         caller = self._caller()
         roles = self._roles(caller)
         who = {"call_id": call_id, "request_id": call_id, "tool": name}
         self._update_who(who, caller, roles)
         self._annotate_target(args, who)
 
-        if self.kill_switch.exists():
-            await self._audit("denied", reason="kill switch", args=audit_args, **who)
-            raise AuthorizationError("kule is disabled by the kill switch")
-
+        disabled_at_entry = self.kill_switch.exists()
         tool = None
         if context.fastmcp_context is not None:
             tool = await context.fastmcp_context.fastmcp.get_tool(
                 name, version=_requested_version(context.message)
             )
+        tags = sorted(tool.tags) if tool is not None else []
+        audit_args = _audit_arguments(name, args, tags)
+        if disabled_at_entry or self.kill_switch.exists():
+            await self._audit("denied", reason="kill switch", args=audit_args, tags=tags, **who)
+            raise AuthorizationError("kule is disabled by the kill switch")
+
         if tool is None:
             await self._audit("denied", reason="unknown tool", args=audit_args, **who)
             raise AuthorizationError(f"tool '{name}' is not available")
@@ -255,8 +257,6 @@ class OperatorMiddleware(Middleware):
         self._annotate_target(args, who)
         self._annotate_integration(tool, who)
         parameter_names = _tool_parameter_names(tool)
-        audit_args = _audit_arguments(name, args, tool.tags)
-
         ok, reason, tier = self._authorize(tool, caller, roles, args, parameter_names)
         if not ok:
             await self._audit("denied", reason=reason, args=audit_args, **who)
@@ -304,7 +304,7 @@ class OperatorMiddleware(Middleware):
         # A kill-switch activation during asynchronous lookup/auditing must
         # also stop the pending call. Already dispatched calls are not cancelled.
         if self.kill_switch.exists():
-            await self._audit("denied", reason="kill switch", args=audit_args, **who)
+            await self._audit("denied", reason="kill switch", args=audit_args, tags=tags, **who)
             raise AuthorizationError("kule is disabled by the kill switch")
 
         start = time.monotonic()

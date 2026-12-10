@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import socket
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -59,7 +60,11 @@ def _validate_host_address(host: object) -> str:
             raise ValueError(
                 "ssh.host must be an explicit hostname or IP (no wildcards, ports, or user@host)"
             ) from None
-        return host
+        # SSH's resolver can interpret legacy IPv4 spellings as numeric addresses.
+        try:
+            ip = ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            return host
     if ip.is_unspecified or (
         isinstance(ip, ipaddress.IPv6Address)
         and ip.ipv4_mapped is not None
