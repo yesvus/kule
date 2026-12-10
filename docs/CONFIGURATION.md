@@ -31,7 +31,7 @@ Host execution is disabled by default. Enabling `host_exec` requires both `tools
 
 ## Multi-host inventory (`[[hosts]]`)
 
-Kule supports configuring an explicit, immutable inventory of SSH-managed hosts in TOML. Today, `[[hosts]]` is validated at config load and read by `kule doctor` for offline preflight checks only. Multi-host tools (`host_list`, `host_status`) and per-host routing or authorization for `host_exec` are planned and not implemented yet.
+Kule validates `[[hosts]]` entries when it loads the configuration. `kule doctor` uses the inventory for offline SSH file checks, and the server uses its execution policies when deciding whether to register `host_exec`.
 
 ### Host structure and fields
 
@@ -55,7 +55,7 @@ Each host entry supports the following tables and keys:
 
 ### Current `host_exec` behavior and planned multi-host controls
 
-`[[hosts]]` is read by `kule doctor` for offline preflight only. Per-host routing, per-host SSH `key_path`/`known_hosts_path` selection, and per-host `exec_groups` authorization for `host_exec` are planned and not implemented yet:
+Per-host routing, SSH identity selection, and execution authorization are planned. The current behavior is:
 
 - `host_exec` still accepts only `script` and executes against the legacy `KULE_HOST_EXEC_TARGET` using the `/var/run/kule-host-ssh/` files and server-level `auth.exec_group`.
 - When `[[hosts]]` is defined, `host_exec` is registered only when `tools.exec_enabled = true`, `KULE_HOST_EXEC_ENABLED=1`, and at least one configured host has `policy.exec_enabled = true` (with non-empty `policy.exec_groups`), and `tools.developer_enabled = false`.

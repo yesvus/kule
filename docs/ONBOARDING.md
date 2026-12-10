@@ -63,7 +63,7 @@ kule doctor --config config.toml
 kule serve --config config.toml
 ~~~
 
-Doctor is **offline and read-only**: it validates the local configuration, required secret presence, state directories and emergency-stop marker. It never displays secret values, probes your IdP, or executes a host command. A successful result is a local preflight, not proof of a complete remote OAuth flow.
+Doctor runs **offline and read-only**. It validates local configuration, required secret presence, state directories, and the emergency-stop marker. If you configure [SSH host inventory entries](CONFIGURATION.md#multi-host-inventory-hosts), it also checks the file types and permissions of their private keys and `known_hosts` files. Verify client login and SSH connectivity separately.
 
 The server binds to loopback by default. Provide a trusted HTTPS reverse proxy with a public origin matching server.public_url, then connect your MCP client to:
 

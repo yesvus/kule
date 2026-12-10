@@ -48,7 +48,7 @@ kule doctor --config config.toml
 kule serve --config config.toml
 ```
 
-`kule doctor` is an offline preflight: it does not verify OIDC reachability or an actual client login. Generate the signing key once, store it in your secret manager, and reuse the same value across restarts. Rotating it invalidates existing OAuth state. Connect your MCP client to `https://your-domain.example/mcp`. Keep host execution disabled until its access policy and SSH identity are configured.
+`kule doctor` checks local setup, including SSH file metadata for any configured [host inventory](docs/CONFIGURATION.md#multi-host-inventory-hosts). Verify OIDC reachability and client login separately. Generate the signing key once, store it in your secret manager, and reuse the same value across restarts. Rotating it invalidates existing OAuth state. Connect your MCP client to `https://your-domain.example/mcp`. Keep host execution disabled until its access policy and SSH identity are configured.
 
 For local development:
 
@@ -69,7 +69,7 @@ Kule is being developed as three components in one repository:
 | **Agent** | Local host operations and agent-enforced execution policy |
 | **Protocol** | Versioned, authenticated communication between Hub and Agent |
 
-**Development status:** The current server supports authorized operations on a configured host. Multi-host enrollment and the dedicated Hub–Agent transport are under development. The `hub/`, `agent/`, and `protocol/` directories currently contain architecture documentation.
+**Development status:** `host_exec` uses the single SSH target configured in `KULE_HOST_EXEC_TARGET`. `kule doctor` can check an inventory of multiple SSH hosts offline. Per-host routing is planned, and the dedicated Hub–Agent transport is conditional. The `hub/`, `agent/`, and `protocol/` directories currently contain architecture documentation.
 
 See [Architecture](docs/architecture/host-control-monorepo.md) for the technical design.
 
