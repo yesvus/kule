@@ -5,30 +5,61 @@ from __future__ import annotations
 import os
 from typing import Any
 
+import mcp_types as mt
 from fastmcp import FastMCP, settings
 from fastmcp.server.auth import AuthProvider
 from fastmcp.server.auth.oidc_proxy import OIDCProxy
+from fastmcp.server.middleware.middleware import CallNext, Middleware, MiddlewareContext
+from fastmcp.tools.base import ToolResult
 
 from .audit import AuditLog
 from .authz import Policy
 from .config import Config, validate_single_host_integrations
+from .hosts import _validate_host_id
 from .integrations import IntegrationRegistry
 from .middleware import ClaimsGetter, OperatorMiddleware, claims_from_request
 from .tools import (
     basic,
     host_exec,
+    hosts,
     kubernetes,
     openhands,
     upstream_argocd,
     upstream_kubernetes,
     workspace,
 )
+from .transport import HostTransport
 
 INSTRUCTIONS = (
     "Operator tools for a self-hosted host. Every call is authorized against the "
     "caller's identity-provider groups and written to an audit log. Prefer read "
     "tools; ask the user before any tool that changes state."
 )
+
+
+class _HostIdMiddleware(Middleware):
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        args = context.message.arguments
+        if context.message.name in {"host_status", "host_exec"} and args and "host_id" in args:
+            host_id = args["host_id"]
+            valid = isinstance(host_id, str)
+            if valid:
+                try:
+                    _validate_host_id(host_id)
+                except (TypeError, ValueError):
+                    valid = False
+            if not valid:
+                # Authorize and audit the rejected request without recording the invalid ID.
+                sanitized = dict(args)
+                del sanitized["host_id"]
+                context = context.copy(
+                    message=context.message.model_copy(update={"arguments": sanitized})
+                )
+        return await call_next(context)
 
 
 class AuthentikRefreshOIDCProxy(OIDCProxy):
@@ -75,6 +106,7 @@ def build_server(
     auth: AuthProvider | None = None,
     claims_getter: ClaimsGetter = claims_from_request,
     integrations: IntegrationRegistry | None = None,
+    host_transport: HostTransport | None = None,
 ) -> FastMCP:
     single_host = validate_single_host_integrations(cfg)
 
@@ -92,6 +124,7 @@ def build_server(
         breakglass_enabled=cfg.tools.breakglass_enabled,
         breakglass_max_ttl_seconds=cfg.tools.breakglass_max_ttl_seconds,
     )
+    host_registry = cfg.host_registry() if cfg.hosts else None
     audit = AuditLog(cfg.audit.path)
     middleware = OperatorMiddleware(
         policy=policy,
@@ -101,16 +134,19 @@ def build_server(
         max_output_bytes=cfg.tools.max_output_bytes,
         claims_getter=claims_getter,
         integrations=integrations if integrations is not None else IntegrationRegistry(),
-        hosts=cfg.host_registry() if cfg.hosts else None,
+        hosts=host_registry,
     )
     mcp = FastMCP(
         name="kule",
         instructions=INSTRUCTIONS,
         auth=auth,
-        middleware=[middleware],
+        middleware=[_HostIdMiddleware(), middleware] if host_registry else [middleware],
     )
     basic.register(mcp, cfg, claims_getter, policy)
-    host_exec.register(mcp, cfg)
+    if host_registry is not None:
+        hosts.register(mcp, cfg, claims_getter, policy, host_registry, transport=host_transport)
+    else:
+        host_exec.register(mcp, cfg)
     if not single_host:
         workspace.register(mcp, cfg)
         kubernetes.register(mcp, timeout_seconds=cfg.tools.timeout_seconds)
