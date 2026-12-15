@@ -119,3 +119,49 @@ The default state directory, audit path and scratch directory retain their previ
 Existing `OPERATOR_MCP_OIDC_CLIENT_SECRET` and `OPERATOR_MCP_JWT_SIGNING_KEY` environment variables remain supported during the transition. The corresponding `KULE_*` variables are read on every installation. Non-empty `KULE_*` values take precedence; if both current and legacy values are non-empty but different, startup fails. An empty new variable falls back to its non-empty legacy counterpart. Existing deployments also require explicit updates to the executable name, container image, and config mount paths before adopting the new image.
 
 Kule's public HTTP endpoint should normally bind to localhost behind a trusted TLS reverse proxy.
+
+## Fixed orchestrator tools
+
+`ORCHESTRATE` grants access to `kovan_dispatch`, `kovan_fix`, and `gho_write`.
+The tools are disabled by default. Set `enabled = true` and grant the configured
+`group` to the intended identity. Use a group distinct from the existing role
+groups. `ORCHESTRATE` and `EXEC` are independent grants.
+
+The tools use the legacy fixed SSH target and the same SSH identity, known-hosts
+file, timeout, output cap, and redaction as `host_exec`. Set
+`KULE_HOST_EXEC_TARGET` and keep `tools.timeout_seconds` at 15 or more.
+A `[[hosts]]` inventory and the developer runtime are incompatible with this
+configuration. The `host_exec` tool has its own enablement settings.
+
+```toml
+[tools.orchestrator]
+enabled = false
+group = "mcp-orchestrate"
+repos = ["yesvus/example"]
+batch_dir = "/workspace/jobs/batch-example"
+namespace = "batch"
+deployment = "deploy/workspace"
+container = "runner"
+
+[tools.orchestrator.runner_models]
+opencode = ["provider/example-model"]
+```
+
+Set `batch_dir` to the absolute path of the selected batch, including any date
+component. The `dispatch_script` and `fix_script` settings default to and
+accept only `dispatch-job.sh` and `run-fix.sh`, respectively.
+The Kubernetes command uses the configured namespace, deployment and container.
+Each runner is mapped to its own allowed models. Repositories require the fixed
+`yesvus/` prefix and an allowlisted repository name.
+
+Scope, spec and body are UTF-8 strings capped at 64 KiB each. Kule sends them as
+base64 on SSH stdin and decodes them into the fixed command's stdin on the host.
+The audit log records validated arguments and the raw payload's byte count and
+SHA-256. Dispatch detaches through the batch helper. Fix checks the job repo and
+worktree and creates a new spec file before detaching.
+
+`gho_write` accepts a string `number` for issue or PR operations. Omit it for
+`resolve-thread` and `issue-create`. The `ref` field supplies the comment ID,
+thread ID, label, assignee, full head SHA, or issue title when the verb requires
+one. Omit it for `comment` and `pr-body`. The existing GitHub helper applies its
+own write and merge checks.

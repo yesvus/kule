@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -104,6 +105,26 @@ class AuditConfig:
     path: Path = LEGACY_AUDIT_PATH
 
 
+REPO = r"yesvus/[a-z0-9-]{1,100}"
+RUNNER = r"[a-z0-9][a-z0-9-]{0,30}"
+MODEL = r"[A-Za-z0-9][A-Za-z0-9_-]*(?:[./][A-Za-z0-9][A-Za-z0-9_-]*)*"
+BATCH_PATH = r"(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+"
+
+
+@dataclass(frozen=True)
+class OrchestratorConfig:
+    enabled: bool = False
+    group: str = "mcp-orchestrate"
+    repos: tuple[str, ...] = ()
+    runner_models: tuple[tuple[str, str], ...] = ()
+    batch_dir: str = ""
+    dispatch_script: str = "dispatch-job.sh"
+    fix_script: str = "run-fix.sh"
+    namespace: str = "tezgah"
+    deployment: str = "deploy/tezgah"
+    container: str = "opencode"
+
+
 @dataclass(frozen=True)
 class ToolsConfig:
     exec_enabled: bool = False
@@ -117,6 +138,7 @@ class ToolsConfig:
     developer_isolation_verified: bool = False
     breakglass_enabled: bool = False
     breakglass_max_ttl_seconds: int = 900
+    orchestrator: OrchestratorConfig = field(default_factory=OrchestratorConfig)
 
 
 @dataclass(frozen=True)
@@ -213,6 +235,7 @@ def validate_single_host_integrations(cfg: Config, env: dict[str, str] | None = 
     if (
         cfg.tools.workspace_enabled
         or cfg.tools.developer_enabled
+        or cfg.tools.orchestrator.enabled
         or env.get("KULE_K8S_API_URL")
         or any(
             env.get(flag) == "1"
@@ -315,6 +338,65 @@ def _parse_hosts(data: dict) -> tuple[HostConfig, ...]:
     return tuple(parsed)
 
 
+def _parse_orchestrator(tools: dict) -> OrchestratorConfig:
+    table = _section(tools, "orchestrator")
+    pairs = _section(table, "runner_models")
+    return OrchestratorConfig(
+        enabled=_bool(table.get("enabled", False), "orchestrator.enabled"),
+        group=_str(table.get("group", "mcp-orchestrate"), "orchestrator.group"),
+        repos=tuple(_string_list(table.get("repos", []), "orchestrator.repos")),
+        runner_models=tuple(
+            (runner, model)
+            for runner, models in pairs.items()
+            for model in _string_list(models, "orchestrator.runner_models")
+        ),
+        dispatch_script=_str(
+            table.get("dispatch_script", "dispatch-job.sh"), "orchestrator.dispatch_script"
+        ),
+        fix_script=_str(table.get("fix_script", "run-fix.sh"), "orchestrator.fix_script"),
+        batch_dir=_str(table.get("batch_dir", ""), "orchestrator.batch_dir"),
+        namespace=_str(table.get("namespace", "tezgah"), "orchestrator.namespace"),
+        deployment=_str(table.get("deployment", "deploy/tezgah"), "orchestrator.deployment"),
+        container=_str(table.get("container", "opencode"), "orchestrator.container"),
+    )
+
+
+def validate_orchestrator(cfg: Config) -> None:
+    orchestrator = cfg.tools.orchestrator
+    if not orchestrator.enabled:
+        return
+    auth = cfg.auth
+    if orchestrator.group in {
+        "",
+        auth.required_group,
+        auth.exec_group,
+        auth.workspace_group,
+        auth.developer_group,
+        auth.breakglass_group,
+    }:
+        raise ConfigError("orchestrator.group must be a distinct IdP group")
+    if cfg.hosts or cfg.tools.developer_enabled or cfg.tools.timeout_seconds < 15:
+        raise ConfigError("orchestrator requires the legacy SSH target and at least 15s timeout")
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    for key, pattern, value in (
+        ("batch_dir", BATCH_PATH, orchestrator.batch_dir),
+        ("dispatch_script", r"dispatch-job\.sh", orchestrator.dispatch_script),
+        ("fix_script", r"run-fix\.sh", orchestrator.fix_script),
+        ("namespace", label, orchestrator.namespace),
+        ("deployment", "deploy/" + label, orchestrator.deployment),
+        ("container", label, orchestrator.container),
+    ):
+        if not re.fullmatch(pattern, value):
+            raise ConfigError(f"invalid orchestrator.{key}")
+    if not orchestrator.repos or any(not re.fullmatch(REPO, repo) for repo in orchestrator.repos):
+        raise ConfigError("orchestrator requires a nonempty allowlist of valid repositories")
+    if not orchestrator.runner_models or any(
+        not re.fullmatch(RUNNER, runner) or len(model) > 256 or not re.fullmatch(MODEL, model)
+        for runner, model in orchestrator.runner_models
+    ):
+        raise ConfigError("orchestrator requires a nonempty allowlist of runner/model pairs")
+
+
 def load_config(path: Path, env: dict[str, str] | None = None) -> Config:
     env = os.environ if env is None else env
     with path.open("rb") as fh:
@@ -350,6 +432,7 @@ def load_config(path: Path, env: dict[str, str] | None = None) -> Config:
     )
     audit = AuditConfig(path=_path(au.get("path", str(LEGACY_AUDIT_PATH)), "audit.path"))
     tools = ToolsConfig(
+        orchestrator=_parse_orchestrator(t),
         exec_enabled=_bool(t.get("exec_enabled", False), "tools.exec_enabled"),
         workspace_enabled=_bool(t.get("workspace_enabled", False), "tools.workspace_enabled"),
         developer_enabled=_bool(t.get("developer_enabled", False), "tools.developer_enabled"),
@@ -386,6 +469,7 @@ def load_config(path: Path, env: dict[str, str] | None = None) -> Config:
 
 
 def validate(cfg: Config) -> None:
+    validate_orchestrator(cfg)
     try:
         HostRegistry(cfg.hosts)
     except ValueError as exc:

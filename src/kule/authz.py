@@ -24,7 +24,8 @@ from typing import Any
 from .hosts import HostConfig, HostRegistry
 
 READ, OPERATE, EXEC, WORKSPACE = "read", "operate", "exec", "workspace"
-TIERS = (READ, OPERATE, EXEC, WORKSPACE)
+ORCHESTRATE = "orchestrate"
+TIERS = (READ, OPERATE, EXEC, WORKSPACE, ORCHESTRATE)
 HOST_SCOPED = "host-scoped"
 
 
@@ -76,6 +77,8 @@ class Policy:
     breakglass_enabled: bool = False
     breakglass_max_ttl_seconds: int = 900
     breakglass_expires_claim: str = "breakglass_exp"
+    orchestrate_enabled: bool = False
+    orchestrate_group: str = "mcp-orchestrate"
 
     def __post_init__(self) -> None:
         for name in (
@@ -170,6 +173,12 @@ class Policy:
         if tier is None:
             return False, "tool has no single tier tag"
         operator = self.required_group in caller.groups
+        if tier == ORCHESTRATE:
+            if not self.orchestrate_enabled:
+                return False, "orchestrate tier is disabled"
+            if self.orchestrate_group not in caller.groups:
+                return False, f"caller is not in {self.orchestrate_group}"
+            return True, "ok"
         if tier == WORKSPACE:
             if not self.workspace_enabled:
                 return False, "workspace tier is disabled"

@@ -24,6 +24,7 @@ from .tools import (
     hosts,
     kubernetes,
     openhands,
+    orchestrator,
     upstream_argocd,
     upstream_kubernetes,
     workspace,
@@ -114,6 +115,8 @@ def build_server(
         required_group=cfg.auth.required_group,
         exec_group=cfg.auth.exec_group,
         exec_enabled=cfg.tools.exec_enabled,
+        orchestrate_enabled=cfg.tools.orchestrator.enabled,
+        orchestrate_group=cfg.tools.orchestrator.group,
         groups_claim=cfg.auth.groups_claim,
         workspace_group=cfg.auth.workspace_group,
         workspace_enabled=cfg.tools.workspace_enabled,
@@ -135,6 +138,7 @@ def build_server(
         claims_getter=claims_getter,
         integrations=integrations if integrations is not None else IntegrationRegistry(),
         hosts=host_registry,
+        config=cfg,
     )
     mcp = FastMCP(
         name="kule",
@@ -148,6 +152,7 @@ def build_server(
     else:
         host_exec.register(mcp, cfg)
     if not single_host:
+        orchestrator.register(mcp, cfg)
         workspace.register(mcp, cfg)
         kubernetes.register(mcp, timeout_seconds=cfg.tools.timeout_seconds)
         if os.environ.get("KULE_K8S_UPSTREAM_ENABLED") == "1":
