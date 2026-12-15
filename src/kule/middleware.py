@@ -21,8 +21,10 @@ from fastmcp.utilities.versions import VersionSpec
 
 from .audit import AuditLog
 from .authz import EXEC, HOST_SCOPED, READ, Caller, HostOperation, Policy, Role
+from .config import Config
 from .hosts import HostRegistry
 from .integrations import IntegrationRegistry, is_integration_tool
+from .tools import orchestrator
 
 ClaimsGetter = Callable[[], Mapping[str, Any] | None]
 
@@ -87,6 +89,7 @@ class OperatorMiddleware(Middleware):
         claims_getter: ClaimsGetter = claims_from_request,
         integrations: IntegrationRegistry | None = None,
         hosts: HostRegistry | None = None,
+        config: Config | None = None,
     ) -> None:
         self.policy = policy
         self.audit = audit
@@ -96,6 +99,7 @@ class OperatorMiddleware(Middleware):
         self.claims_getter = claims_getter
         self.integrations = integrations
         self.hosts = hosts
+        self.config = config
 
     async def _audit(self, event: str, **fields: Any) -> None:
         # flock + fsync block; keep them off the event loop.
@@ -231,7 +235,8 @@ class OperatorMiddleware(Middleware):
         roles = self._roles(caller)
         who = {"call_id": call_id, "request_id": call_id, "tool": name}
         self._update_who(who, caller, roles)
-        self._annotate_target(args, who)
+        if name not in orchestrator.PAYLOADS:
+            self._annotate_target(args, who)
 
         disabled_at_entry = self.kill_switch.exists()
         tool = None
@@ -240,7 +245,7 @@ class OperatorMiddleware(Middleware):
                 name, version=_requested_version(context.message)
             )
         tags = sorted(tool.tags) if tool is not None else []
-        audit_args = _audit_arguments(name, args, tags)
+        audit_args = _audit_arguments(name, args, tags, self.config)
         if disabled_at_entry or self.kill_switch.exists():
             await self._audit("denied", reason="kill switch", args=audit_args, tags=tags, **who)
             raise AuthorizationError("kule is disabled by the kill switch")
@@ -254,7 +259,8 @@ class OperatorMiddleware(Middleware):
         caller = self._caller()
         roles = self._roles(caller)
         self._update_who(who, caller, roles)
-        self._annotate_target(args, who)
+        if name not in orchestrator.PAYLOADS:
+            self._annotate_target(args, who)
         self._annotate_integration(tool, who)
         parameter_names = _tool_parameter_names(tool)
         ok, reason, tier = self._authorize(tool, caller, roles, args, parameter_names)
@@ -290,7 +296,8 @@ class OperatorMiddleware(Middleware):
         caller = self._caller()
         roles = self._roles(caller)
         self._update_who(who, caller, roles)
-        self._annotate_target(args, who)
+        if name not in orchestrator.PAYLOADS:
+            self._annotate_target(args, who)
         ok, reason, _ = self._authorize(tool, caller, roles, args, parameter_names)
         if not ok:
             await self._audit(
@@ -326,8 +333,9 @@ class OperatorMiddleware(Middleware):
             await self._audit("cancelled", duration_ms=_ms(start), **who)
             raise
         except Exception as exc:
+            detail = {} if name in orchestrator.PAYLOADS else {"detail": str(exc)}
             await self._audit(
-                "error", duration_ms=_ms(start), error=type(exc).__name__, detail=str(exc), **who
+                "error", duration_ms=_ms(start), error=type(exc).__name__, **detail, **who
             )
             raise
         size = _result_size(result)
@@ -360,7 +368,9 @@ def _audit_text_digest(value: Any, max_bytes: int) -> dict[str, Any]:
     return {"valid": True, "bytes": len(encoded), "sha256": hashlib.sha256(encoded).hexdigest()}
 
 
-def _audit_arguments(tool: str, args: dict[str, Any], tags: Iterable[str] = ()) -> dict[str, Any]:
+def _audit_arguments(
+    tool: str, args: dict[str, Any], tags: Iterable[str] = (), cfg: Config | None = None
+) -> dict[str, Any]:
     """Sanitize Argo origin overrides and hash bounded Tezgah arguments."""
     if tool.startswith("argocd_"):
         sanitized = dict(args)
@@ -368,6 +378,20 @@ def _audit_arguments(tool: str, args: dict[str, Any], tags: Iterable[str] = ()) 
         if "argocdBaseUrl" in args:
             sanitized["argocd_base_url_override"] = True
         return sanitized
+    if tool in orchestrator.PAYLOADS:
+        payload = args.get(orchestrator.PAYLOADS[tool], "" if tool == "gho_write" else None)
+        metadata = _audit_text_digest(payload, orchestrator.MAX_STDIN)
+        validated = {}
+        if cfg is not None:
+            try:
+                validated = orchestrator.validated_args(tool, args, cfg)
+            except ValueError:
+                pass
+        return {
+            **validated,
+            "stdin_bytes": metadata.get("bytes"),
+            "stdin_sha256": metadata.get("sha256"),
+        }
     tag_set = frozenset(tags)
     if tool == "host_exec" or {EXEC, HOST_SCOPED}.issubset(tag_set):
         metadata = _audit_text_digest(args.get("script"), 16384)
@@ -406,7 +430,7 @@ def _audit_arguments(tool: str, args: dict[str, Any], tags: Iterable[str] = ()) 
 
 
 def _is_host_exec_timeout(tool: str, result: ToolResult) -> bool:
-    if tool != "host_exec":
+    if tool != "host_exec" and tool not in orchestrator.PAYLOADS:
         return False
     structured = getattr(result, "structured_content", None)
     return isinstance(structured, Mapping) and structured.get("timed_out") is True

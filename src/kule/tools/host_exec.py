@@ -8,6 +8,7 @@ import re
 import signal
 from contextlib import suppress
 from pathlib import Path
+from shlex import quote
 
 from fastmcp import FastMCP
 
@@ -51,8 +52,9 @@ def _format_budget_seconds(seconds: int | float) -> str:
     return f"{round(float(seconds), 6):.6f}".rstrip("0").rstrip(".") or "0"
 
 
-def _argv(seconds: int | float) -> list[str]:
+def _argv(seconds: int | float, remote_script: str | None = None) -> list[str]:
     budget_arg = _format_budget_seconds(seconds)
+    bash_args = "-s" if remote_script is None else "-c " + quote(remote_script)
     return [
         _SSH,
         "-F",
@@ -81,7 +83,8 @@ def _argv(seconds: int | float) -> list[str]:
         "-i",
         str(_KEY),
         _configured_target(),
-        f"exec /usr/bin/timeout --kill-after=2s {budget_arg}s /bin/bash --noprofile --norc -s",
+        f"exec /usr/bin/timeout --kill-after=2s {budget_arg}s "
+        f"/bin/bash --noprofile --norc {bash_args}",
     ]
 
 
@@ -110,7 +113,9 @@ async def _terminate_process_group(
             await asyncio.wait_for(asyncio.shield(wait_task), timeout=_KILL_WAIT)
 
 
-async def _run(script: bytes, seconds: int | float, max_bytes: int) -> dict:
+async def _run(
+    script: bytes, seconds: int | float, max_bytes: int, *, remote_script: str | None = None
+) -> dict:
     budget = round(float(seconds), 6)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + budget
@@ -121,12 +126,12 @@ async def _run(script: bytes, seconds: int | float, max_bytes: int) -> dict:
         deadline_reached = True
 
     deadline_timer = loop.call_at(deadline, mark_deadline)
-    # Script is supplied on stdin, not as an argv entry or a local shell.
+    # For the fixed-command caller, stdin carries only the payload.
     # Start a new session so the subprocess leads its own process group and
     # timeout/cancellation cleanup terminates the entire process tree.
     try:
         proc = await asyncio.create_subprocess_exec(
-            *_argv(budget),
+            *(_argv(budget) if remote_script is None else _argv(budget, remote_script)),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
@@ -218,6 +223,11 @@ async def _run(script: bytes, seconds: int | float, max_bytes: int) -> dict:
     }
 
 
+def _check_ssh_prerequisites() -> None:
+    if not (_KEY.is_file() and _KNOWN_HOSTS.is_file() and Path(_SSH).is_file()):
+        raise RuntimeError("Host SSH executor prerequisites are missing")
+
+
 def register(mcp: FastMCP, cfg: Config) -> None:
     if not is_host_exec_enabled(cfg) or os.environ.get("KULE_HOST_EXEC_ENABLED") != "1":
         return
@@ -226,8 +236,7 @@ def register(mcp: FastMCP, cfg: Config) -> None:
         raise RuntimeError("Host shell must not share an enabled developer runtime")
     if cfg.tools.timeout_seconds < 15:
         raise RuntimeError("Host shell requires at least 15 seconds of tool timeout")
-    if not (_KEY.is_file() and _KNOWN_HOSTS.is_file() and Path(_SSH).is_file()):
-        raise RuntimeError("Host SSH executor prerequisites are missing")
+    _check_ssh_prerequisites()
 
     effective_limit = _format_timeout_seconds(_effective_timeout_seconds(cfg))
     description = (
