@@ -1,6 +1,6 @@
 # Build the published multi-arch application image in CI. Deploy ONLY by the
 # resulting verified OCI index digest (linux/arm64 present), never by a tag.
-FROM python:3.15.2-slim-bookworm AS wheelhouse
+FROM python:3.15.3-slim-bookworm AS wheelhouse
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY src/ ./src/
@@ -11,12 +11,12 @@ RUN python -m pip wheel --no-cache-dir --wheel-dir /wheelhouse .
 FROM ghcr.io/containers/kubernetes-mcp-server@sha256:6d1ff32d84529e87fa76bebb385e69f050fe9fd547dc9e623c5c9981d06c9420 AS kubernetes-upstream
 
 # Argo Project Labs MCP upstream, version-pinned and stdio-only.
-FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS argocd-upstream
+FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS argocd-upstream
 COPY contrib/argocd-mcp/package.json contrib/argocd-mcp/package-lock.json /opt/argocd-mcp/
 RUN cd /opt/argocd-mcp && npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 RUN test -f /opt/argocd-mcp/node_modules/argocd-mcp/dist/index.js
 
-FROM python:3.15.2-slim-bookworm AS runtime
+FROM python:3.15.3-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
