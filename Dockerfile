@@ -1,6 +1,6 @@
 # The only Kule image. CI builds and publishes it for amd64 and arm64; deploy
 # it by the verified OCI index digest, never by a tag.
-FROM python:3.15.3-slim-bookworm@sha256:703fe652e2a2e47adbeaad9e7513221004a80f013c7c2e01a5ddccf2854c43cc AS wheelhouse
+FROM python:3.15.3-slim-bookworm@sha256:d774b04182cb28e408cc2857045ca7de23fcd4e813e901ea7c7038c0f43c8017 AS wheelhouse
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY src/ ./src/
@@ -11,7 +11,7 @@ RUN python -m pip wheel --no-cache-dir --wheel-dir /wheelhouse .
 # Used only when KULE_K8S_UPSTREAM_ENABLED=1.
 FROM ghcr.io/containers/kubernetes-mcp-server@sha256:6d1ff32d84529e87fa76bebb385e69f050fe9fd547dc9e623c5c9981d06c9420 AS kubernetes-upstream
 
-FROM python:3.15.3-slim-bookworm@sha256:703fe652e2a2e47adbeaad9e7513221004a80f013c7c2e01a5ddccf2854c43cc AS runtime
+FROM python:3.15.3-slim-bookworm@sha256:d774b04182cb28e408cc2857045ca7de23fcd4e813e901ea7c7038c0f43c8017 AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
