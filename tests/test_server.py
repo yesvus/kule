@@ -198,8 +198,6 @@ async def test_single_host_image_only_registers_base_tools(make_cfg, claims, mon
     monkeypatch.setenv("KULE_SINGLE_HOST_IMAGE", "1")
     monkeypatch.delenv("KULE_K8S_API_URL", raising=False)
     monkeypatch.delenv("KULE_K8S_UPSTREAM_ENABLED", raising=False)
-    monkeypatch.delenv("KULE_ARGOCD_UPSTREAM_ENABLED", raising=False)
-    monkeypatch.delenv("KULE_OPENHANDS_ENABLED", raising=False)
     claims.value = OPERATOR
     mcp = build_server(make_cfg(), claims_getter=claims)
     async with Client(mcp) as client:
@@ -211,8 +209,6 @@ async def test_single_host_image_only_registers_base_tools(make_cfg, claims, mon
     [
         ("KULE_K8S_API_URL", "https://localhost:6443"),
         ("KULE_K8S_UPSTREAM_ENABLED", "1"),
-        ("KULE_ARGOCD_UPSTREAM_ENABLED", "1"),
-        ("KULE_OPENHANDS_ENABLED", "1"),
     ],
 )
 def test_single_host_image_rejects_legacy_integrations(make_cfg, claims, monkeypatch, flag, value):

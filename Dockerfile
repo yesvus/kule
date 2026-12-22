@@ -10,18 +10,12 @@ RUN python -m pip wheel --no-cache-dir --wheel-dir /wheelhouse .
 # multiarch OCI index (ARM64 + AMD64); no secondary Pod or public listener.
 FROM ghcr.io/containers/kubernetes-mcp-server@sha256:6d1ff32d84529e87fa76bebb385e69f050fe9fd547dc9e623c5c9981d06c9420 AS kubernetes-upstream
 
-# Argo Project Labs MCP upstream, version-pinned and stdio-only.
-FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS argocd-upstream
-COPY contrib/argocd-mcp/package.json contrib/argocd-mcp/package-lock.json /opt/argocd-mcp/
-RUN cd /opt/argocd-mcp && npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-RUN test -f /opt/argocd-mcp/node_modules/argocd-mcp/dist/index.js
-
 FROM python:3.15.3-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libatomic1 openssh-client \
+    && apt-get install -y --no-install-recommends openssh-client \
     && rm -rf /var/lib/apt/lists/*
 RUN groupadd --gid 10001 kule \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent kule
@@ -29,13 +23,10 @@ COPY --from=wheelhouse /wheelhouse /wheelhouse
 COPY --from=kubernetes-upstream /app/kubernetes-mcp-server /usr/local/bin/kubernetes-mcp-server
 # Exercise the pinned Go binary under each target architecture during CI build.
 RUN /usr/local/bin/kubernetes-mcp-server --version >/dev/null
-COPY --from=argocd-upstream /usr/local/bin/node /usr/local/bin/node
-COPY --from=argocd-upstream /opt/argocd-mcp/node_modules /opt/argocd-mcp/node_modules
 COPY contrib/kubernetes-upstream.toml /usr/local/share/kule/kubernetes-upstream.toml
 COPY contrib/kubernetes-workspace.toml /usr/local/share/kule/kubernetes-workspace.toml
 RUN python -m pip install --no-cache-dir --no-index --find-links=/wheelhouse kule \
-    && rm -rf /wheelhouse \
-    && node --version >/dev/null
+    && rm -rf /wheelhouse
 COPY examples/config.example.toml /tmp/kule-config-smoke.toml
 # Run the installed CLI under each image architecture, not just the host CI interpreter.
 RUN python -m pip check \
