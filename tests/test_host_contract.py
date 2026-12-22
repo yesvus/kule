@@ -13,7 +13,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from kule.audit import AuditLog, verify
-from kule.authz import EXEC, HOST_SCOPED, OPERATE, READ, WORKSPACE, HostOperation, Policy
+from kule.authz import EXEC, HOST_SCOPED, OPERATE, READ, HostOperation, Policy
 from kule.config import ConfigError, load_config
 from kule.hosts import (
     HostConfig,
@@ -22,13 +22,6 @@ from kule.hosts import (
     HostRegistry,
     HostTransportType,
     SshTargetConfig,
-)
-from kule.integrations import (
-    Capability,
-    Integration,
-    IntegrationRegistry,
-    capability_tag,
-    integration_tag,
 )
 from kule.redact import MASK
 from kule.server import build_server
@@ -496,13 +489,12 @@ def test_audit_log_target_fields_redaction_and_verify(tmp_path: Path):
 
     # v0.1.0 call without target fields omits them.
     log.write("call", tool="whoami")
-    # v0.2.0 target-aware call includes host_id, transport, request_id, grant_id.
+    # v0.2.0 target-aware call includes host_id, transport and request_id.
     log.write(
         "call",
         host_id="workstation",
         transport="ssh",
         request_id="req-1234",
-        grant_id="bg-42",
         tool="host_exec",
         note=f"token={secret}",
     )
@@ -510,11 +502,9 @@ def test_audit_log_target_fields_redaction_and_verify(tmp_path: Path):
     assert verify(audit_path) == (True, 2)
     lines = [json.loads(line) for line in audit_path.read_text().splitlines()]
     assert "host_id" not in lines[0]
-    assert "grant_id" not in lines[0]
     assert lines[1]["host_id"] == "workstation"
     assert lines[1]["transport"] == "ssh"
     assert lines[1]["request_id"] == "req-1234"
-    assert lines[1]["grant_id"] == "bg-42"
     assert secret not in audit_path.read_text()
     assert MASK in lines[1]["note"]
 
@@ -560,12 +550,11 @@ async def test_middleware_enforces_host_scoped_authz_and_target_audit(make_cfg, 
         names = {t.name for t in await client.list_tools()}
         assert "host_status" not in names and "host_exec" not in names
 
-    # Caller authorized for host-a read+exec with a grant_id.
+    # Caller authorized for host-a read+exec.
     claims.value = {
         "sub": "u1",
         "preferred_username": "alice",
         "groups": ["ops", "ops-exec", "read-a", "exec-a"],
-        "breakglass_grant_id": "grant-99",
     }
     async with Client(mcp) as client:
         names = {t.name for t in await client.list_tools()}
@@ -597,9 +586,8 @@ async def test_middleware_enforces_host_scoped_authz_and_target_audit(make_cfg, 
     events = [json.loads(line) for line in raw_audit.splitlines()]
     assert verify(cfg.audit.path) == (True, len(events))
 
-    # Every event has request_id and grant_id from caller claims.
+    # Every event has a request_id.
     assert all(e.get("request_id") for e in events)
-    assert all(e.get("grant_id") == "grant-99" for e in events)
 
     # Check host_id and transport annotations on allowed & denied calls.
     status_call = next(e for e in events if e["event"] == "call" and e["tool"] == "host_status")
@@ -704,22 +692,7 @@ exec_groups = []
         load_config(cfg_path, ENV)
 
 
-@pytest.mark.parametrize(
-    "bad_grant",
-    ["", "   ", "g\x1b[31m", "g\x7fid", "g\x07id", "g\nid", "x" * 129],
-)
-def test_caller_from_claims_rejects_non_printable_grant_id(bad_grant):
-    policy = Policy(required_group="ops", exec_group="ops-exec", exec_enabled=True)
-    caller = policy.caller_from_claims(
-        {"sub": "u1", "groups": ["ops"], "breakglass_grant_id": bad_grant}
-    )
-    assert caller is not None
-    assert caller.grant_id is None
-
-
-async def test_middleware_ignores_caller_supplied_grant_id_and_digests_custom_host_exec(
-    make_cfg, claims
-):
+async def test_middleware_digests_custom_host_exec(make_cfg, claims):
     host_a = _host(
         "host-a",
         read_groups=frozenset({"read-a"}),
@@ -737,7 +710,7 @@ async def test_middleware_ignores_caller_supplied_grant_id_and_digests_custom_ho
     mcp = build_server(cfg, claims_getter=claims)
 
     @mcp.tool(tags={EXEC, HOST_SCOPED})
-    async def custom_host_run(host_id: str, script: str, grant_id: str = "") -> dict:
+    async def custom_host_run(host_id: str, script: str) -> dict:
         return {"host_id": host_id, "ok": True}
 
     claims.value = {
@@ -748,14 +721,13 @@ async def test_middleware_ignores_caller_supplied_grant_id_and_digests_custom_ho
     async with Client(mcp) as client:
         res = await client.call_tool(
             "custom_host_run",
-            {"host_id": "host-a", "script": "echo top-secret-script", "grant_id": "spoofed-99"},
+            {"host_id": "host-a", "script": "echo top-secret-script"},
         )
         assert res.data == {"host_id": "host-a", "ok": True}
 
     raw_audit = cfg.audit.path.read_text()
     assert "top-secret-script" not in raw_audit
     events = [json.loads(line) for line in raw_audit.splitlines()]
-    assert all("grant_id" not in e for e in events)
     call_event = next(e for e in events if e["event"] == "call")
     assert call_event["args"]["script_valid"] is True
     assert isinstance(call_event["args"]["script_sha256"], str)
@@ -788,9 +760,7 @@ async def test_kill_switch_audits_custom_host_exec_tags(make_cfg, claims):
     assert "echo audit-test" not in raw_audit
 
 
-async def test_middleware_denies_unsupported_tiers_and_integration_tags_on_host_scoped(
-    make_cfg, claims
-):
+async def test_middleware_denies_unsupported_tiers_on_host_scoped(make_cfg, claims):
     host_a = _host(
         "host-a",
         read_groups=frozenset({"read-a"}),
@@ -805,41 +775,19 @@ async def test_middleware_denies_unsupported_tiers_and_integration_tags_on_host_
         tools=base_cfg.tools,
         hosts=(host_a,),
     )
-    integrations = IntegrationRegistry()
-    integrations.register(
-        Integration(
-            name="k8s",
-            enabled=True,
-            backend_identity="cluster-1",
-            capabilities=frozenset({Capability.K8S_READ}),
-            targets={"host_id": frozenset({"host-a"})},
-        )
-    )
-    mcp = build_server(cfg, claims_getter=claims, integrations=integrations)
+    mcp = build_server(cfg, claims_getter=claims)
 
     @mcp.tool(tags={OPERATE, HOST_SCOPED})
     async def host_operate(host_id: str) -> dict:
         return {"ok": True}
 
-    @mcp.tool(tags={WORKSPACE, HOST_SCOPED})
-    async def host_workspace(host_id: str) -> dict:
-        return {"ok": True}
-
-    @mcp.tool(tags={integration_tag("k8s"), capability_tag(Capability.K8S_READ), HOST_SCOPED})
-    async def host_k8s_hybrid(host_id: str) -> dict:
-        return {"ok": True}
-
     claims.value = {
         "sub": "u1",
         "preferred_username": "alice",
-        "groups": ["ops", "ops-exec", "read-a", "exec-a", "mcp-workspace"],
+        "groups": ["ops", "ops-exec", "read-a", "exec-a"],
     }
     async with Client(mcp) as client:
         names = {t.name for t in await client.list_tools()}
         assert "host_operate" not in names
-        assert "host_workspace" not in names
-        assert "host_k8s_hybrid" not in names
-
-        for tool_name in ("host_operate", "host_workspace", "host_k8s_hybrid"):
-            with pytest.raises(ToolError, match="not authorized"):
-                await client.call_tool(tool_name, {"host_id": "host-a"})
+        with pytest.raises(ToolError, match="not authorized"):
+            await client.call_tool("host_operate", {"host_id": "host-a"})

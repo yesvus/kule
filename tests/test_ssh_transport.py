@@ -633,19 +633,6 @@ async def test_host_exec_not_registered_when_all_hosts_disable_exec(
             await client.call_tool("host_exec", {"host_id": "workstation-1", "script": "id"})
 
 
-def test_host_exec_rejects_shared_developer_runtime(make_cfg, claims, tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
-    cfg = _two_host_cfg(
-        make_cfg,
-        tmp_path,
-        global_exec=True,
-        workspace_enabled=True,
-        developer_enabled=True,
-    )
-    with pytest.raises(RuntimeError, match="developer runtime"):
-        build_server(cfg, claims_getter=claims, host_transport=FakeMultiHostTransport())
-
-
 @pytest.mark.parametrize(
     ("trap", "expected_output"),
     [

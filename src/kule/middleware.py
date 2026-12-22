@@ -19,9 +19,8 @@ from fastmcp.tools.base import Tool, ToolResult
 from fastmcp.utilities.versions import VersionSpec
 
 from .audit import AuditLog
-from .authz import EXEC, HOST_SCOPED, READ, Caller, HostOperation, Policy, Role
+from .authz import EXEC, HOST_SCOPED, READ, Caller, HostOperation, Policy
 from .hosts import HostRegistry
-from .integrations import IntegrationRegistry, is_integration_tool
 
 ClaimsGetter = Callable[[], Mapping[str, Any] | None]
 
@@ -62,19 +61,6 @@ def _host_operation_for_tier(tier: str | None) -> HostOperation | None:
     return None
 
 
-def _tool_parameter_names(tool: Tool) -> frozenset[str] | None:
-    """Return the complete schema argument set, or None when it is unreadable."""
-    parameters = tool.parameters
-    if not isinstance(parameters, Mapping):
-        return None
-    properties = parameters.get("properties", {})
-    if not isinstance(properties, Mapping):
-        return None
-    if any(not isinstance(name, str) for name in properties):
-        return None
-    return frozenset(properties)
-
-
 class OperatorMiddleware(Middleware):
     def __init__(
         self,
@@ -84,7 +70,6 @@ class OperatorMiddleware(Middleware):
         timeout_seconds: float,
         max_output_bytes: int = 64 * 1024,
         claims_getter: ClaimsGetter = claims_from_request,
-        integrations: IntegrationRegistry | None = None,
         hosts: HostRegistry | None = None,
     ) -> None:
         self.policy = policy
@@ -93,7 +78,6 @@ class OperatorMiddleware(Middleware):
         self.timeout_seconds = timeout_seconds
         self.max_output_bytes = max_output_bytes
         self.claims_getter = claims_getter
-        self.integrations = integrations
         self.hosts = hosts
 
     async def _audit(self, event: str, **fields: Any) -> None:
@@ -109,21 +93,11 @@ class OperatorMiddleware(Middleware):
     def _caller(self) -> Caller | None:
         return self.policy.caller_from_claims(self.claims_getter())
 
-    def _roles(self, caller: Caller | None) -> frozenset[Role]:
-        return self.policy.roles(caller)
-
-    def _update_who(
-        self, who: dict[str, Any], caller: Caller | None, roles: frozenset[Role]
-    ) -> None:
+    def _update_who(self, who: dict[str, Any], caller: Caller | None) -> None:
         who.update(
             user=caller.username if caller else None,
             sub=caller.subject if caller else None,
-            roles=sorted(role.value for role in roles),
         )
-        if caller is not None and caller.grant_id is not None:
-            who["grant_id"] = caller.grant_id
-        else:
-            who.pop("grant_id", None)
 
     def _annotate_target(self, args: Mapping[str, Any], who: dict[str, Any]) -> None:
         raw_host_id = args.get("host_id")
@@ -138,21 +112,8 @@ class OperatorMiddleware(Middleware):
         self,
         tool: Tool,
         caller: Caller | None,
-        roles: frozenset[Role],
         args: Mapping[str, Any],
-        parameter_names: frozenset[str] | None,
     ) -> tuple[bool, str, str | None]:
-        if is_integration_tool(tool.tags):
-            if HOST_SCOPED in tool.tags:
-                return False, "host-scoped integration tools are not supported", "integration"
-            # Role/capability/target policy is authoritative for integration
-            # tools; legacy tier tags must not widen or bypass it.
-            if self.integrations is None:
-                return False, "integration registry unavailable", "integration"
-            ok, reason = self.integrations.authorize(
-                roles, tool.tags, args, parameter_names=parameter_names
-            )
-            return ok, reason, "integration"
         ok, reason = self.policy.allows(caller, tool.tags)
         tier = self.policy.tier_of(tool.tags)
         if ok and HOST_SCOPED in tool.tags:
@@ -170,13 +131,6 @@ class OperatorMiddleware(Middleware):
                 return False, host_reason, tier
         return ok, reason, tier
 
-    def _annotate_integration(self, tool: Tool, who: dict[str, Any]) -> None:
-        if self.integrations is None:
-            return
-        identity = self.integrations.describe(tool.tags)
-        if identity is not None:
-            who["integration"], who["backend_identity"] = identity
-
     async def on_list_tools(
         self,
         context: MiddlewareContext[mt.ListToolsRequest],
@@ -184,38 +138,15 @@ class OperatorMiddleware(Middleware):
     ) -> Sequence[Tool]:
         tools = await call_next(context)
         caller = self._caller()
-        roles = self._roles(caller)
         visible: list[Tool] = []
-        defaults: dict[str, Tool | None] = {}
         for tool in tools:
-            if is_integration_tool(tool.tags):
-                if HOST_SCOPED in tool.tags:
+            if not self.policy.allows(caller, tool.tags)[0]:
+                continue
+            if HOST_SCOPED in tool.tags:
+                op = _host_operation_for_tier(self.policy.tier_of(tool.tags))
+                if op is None or not self.policy.authorized_hosts(caller, self.hosts, op):
                     continue
-                # A name-only call dispatches the highest version. Do not
-                # advertise an older version that the same name-only call
-                # cannot reach; explicit version selectors are still allowed
-                # at call time.
-                if tool.name not in defaults:
-                    defaults[tool.name] = (
-                        await context.fastmcp_context.fastmcp.get_tool(tool.name)
-                        if context.fastmcp_context is not None
-                        else None
-                    )
-                default = defaults[tool.name]
-                if default is None or default.version != tool.version:
-                    continue
-                if (
-                    self.integrations is not None
-                    and self.integrations.discovery_allowed(roles, tool.tags)[0]
-                ):
-                    visible.append(tool)
-            elif self.policy.allows(caller, tool.tags)[0]:
-                if HOST_SCOPED in tool.tags:
-                    op = _host_operation_for_tier(self.policy.tier_of(tool.tags))
-                    if op is not None and self.policy.authorized_hosts(caller, self.hosts, op):
-                        visible.append(tool)
-                else:
-                    visible.append(tool)
+            visible.append(tool)
         return visible
 
     async def on_call_tool(
@@ -227,9 +158,8 @@ class OperatorMiddleware(Middleware):
         name = context.message.name
         args = dict(context.message.arguments or {})
         caller = self._caller()
-        roles = self._roles(caller)
         who = {"call_id": call_id, "request_id": call_id, "tool": name}
-        self._update_who(who, caller, roles)
+        self._update_who(who, caller)
         self._annotate_target(args, who)
 
         disabled_at_entry = self.kill_switch.exists()
@@ -248,15 +178,11 @@ class OperatorMiddleware(Middleware):
             await self._audit("denied", reason="unknown tool", args=audit_args, **who)
             raise AuthorizationError(f"tool '{name}' is not available")
 
-        # Recompute after the lookup await so a short-lived role is evaluated
-        # against the request that is about to be dispatched.
+        # Recompute after the lookup await, against the request being dispatched.
         caller = self._caller()
-        roles = self._roles(caller)
-        self._update_who(who, caller, roles)
+        self._update_who(who, caller)
         self._annotate_target(args, who)
-        self._annotate_integration(tool, who)
-        parameter_names = _tool_parameter_names(tool)
-        ok, reason, tier = self._authorize(tool, caller, roles, args, parameter_names)
+        ok, reason, tier = self._authorize(tool, caller, args)
         if not ok:
             await self._audit("denied", reason=reason, args=audit_args, **who)
             # Keep the policy detail in the audit record, not in the response.
@@ -268,12 +194,11 @@ class OperatorMiddleware(Middleware):
         await self._audit("call", tier=tier, args=audit_args, **who)
 
         # The audit write yields. Recheck the same policy immediately before
-        # dispatch so a break-glass grant cannot expire in that window.
+        # dispatch.
         caller = self._caller()
-        roles = self._roles(caller)
-        self._update_who(who, caller, roles)
+        self._update_who(who, caller)
         self._annotate_target(args, who)
-        ok, reason, _ = self._authorize(tool, caller, roles, args, parameter_names)
+        ok, reason, _ = self._authorize(tool, caller, args)
         if not ok:
             await self._audit(
                 "denied",
@@ -343,7 +268,7 @@ def _audit_text_digest(value: Any, max_bytes: int) -> dict[str, Any]:
 
 
 def _audit_arguments(tool: str, args: dict[str, Any], tags: Iterable[str] = ()) -> dict[str, Any]:
-    """Replace script, command and file bodies with bounded digests."""
+    """Replace host scripts with bounded digests."""
     tag_set = frozenset(tags)
     if tool == "host_exec" or {EXEC, HOST_SCOPED}.issubset(tag_set):
         metadata = _audit_text_digest(args.get("script"), 16384)
@@ -355,24 +280,6 @@ def _audit_arguments(tool: str, args: dict[str, Any], tags: Iterable[str] = ()) 
         if isinstance(args.get("host_id"), str):
             out["host_id"] = args["host_id"]
         return out
-    if tool == "workspace_exec":
-        metadata = _audit_text_digest(args.get("command"), 4096)
-        return {
-            "command_bytes": metadata.get("bytes"),
-            "command_sha256": metadata.get("sha256"),
-            "command_valid": metadata["valid"],
-        }
-    if tool in ("workspace_write", "workspace_read"):
-        metadata = _audit_text_digest(args.get("path"), 240)
-        result = {
-            "path_bytes": metadata.get("bytes"),
-            "path_sha256": metadata.get("sha256"),
-            "path_valid": metadata["valid"],
-        }
-        if tool == "workspace_write":
-            body = _audit_text_digest(args.get("text"), 8192)
-            result.update({"text_bytes": body.get("bytes"), "text_valid": body["valid"]})
-        return result
     return args
 
 

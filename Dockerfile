@@ -24,7 +24,6 @@ COPY --from=kubernetes-upstream /app/kubernetes-mcp-server /usr/local/bin/kubern
 # Exercise the pinned Go binary under each target architecture during CI build.
 RUN /usr/local/bin/kubernetes-mcp-server --version >/dev/null
 COPY contrib/kubernetes-upstream.toml /usr/local/share/kule/kubernetes-upstream.toml
-COPY contrib/kubernetes-workspace.toml /usr/local/share/kule/kubernetes-workspace.toml
 RUN python -m pip install --no-cache-dir --no-index --find-links=/wheelhouse kule \
     && rm -rf /wheelhouse
 COPY examples/config.example.toml /tmp/kule-config-smoke.toml

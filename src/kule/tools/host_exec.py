@@ -222,8 +222,6 @@ def register(mcp: FastMCP, cfg: Config) -> None:
     if not is_host_exec_enabled(cfg) or os.environ.get("KULE_HOST_EXEC_ENABLED") != "1":
         return
     _configured_target()
-    if cfg.tools.developer_enabled:
-        raise RuntimeError("Host shell must not share an enabled developer runtime")
     if cfg.tools.timeout_seconds < 15:
         raise RuntimeError("Host shell requires at least 15 seconds of tool timeout")
     if not (_KEY.is_file() and _KNOWN_HOSTS.is_file() and Path(_SSH).is_file()):
