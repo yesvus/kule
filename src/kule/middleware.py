@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import os
 import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -263,23 +262,6 @@ class OperatorMiddleware(Middleware):
             # Keep the policy detail in the audit record, not in the response.
             raise AuthorizationError("not authorized")
 
-        if name.startswith("argocd_") and args.get("argocdBaseUrl") is not None:
-            # Validate BEFORE the normal call audit. The nested proxy also
-            # enforces the fixed origin, but it runs after this middleware.
-            from .tools.upstream_argocd import _url
-
-            supplied = args["argocdBaseUrl"]
-            try:
-                if not isinstance(supplied, str) or _url(supplied) != _url(
-                    os.environ.get("KULE_ARGOCD_BASE_URL", "")
-                ):
-                    raise ValueError("unapproved Argo endpoint")
-            except (RuntimeError, ValueError):
-                await self._audit(
-                    "denied", reason="Argo CD endpoint override", args=audit_args, **who
-                )
-                raise AuthorizationError("Argo CD endpoint override is not permitted") from None
-
         # Record the authorized attempt before dispatch so a crash or
         # cancellation remains auditable. If the post-wait check below rejects,
         # the following denied record states that call_next never ran.
@@ -361,13 +343,7 @@ def _audit_text_digest(value: Any, max_bytes: int) -> dict[str, Any]:
 
 
 def _audit_arguments(tool: str, args: dict[str, Any], tags: Iterable[str] = ()) -> dict[str, Any]:
-    """Sanitize Argo origin overrides and hash bounded Tezgah arguments."""
-    if tool.startswith("argocd_"):
-        sanitized = dict(args)
-        sanitized.pop("argocdBaseUrl", None)
-        if "argocdBaseUrl" in args:
-            sanitized["argocd_base_url_override"] = True
-        return sanitized
+    """Replace script, command and file bodies with bounded digests."""
     tag_set = frozenset(tags)
     if tool == "host_exec" or {EXEC, HOST_SCOPED}.issubset(tag_set):
         metadata = _audit_text_digest(args.get("script"), 16384)
@@ -379,11 +355,6 @@ def _audit_arguments(tool: str, args: dict[str, Any], tags: Iterable[str] = ()) 
         if isinstance(args.get("host_id"), str):
             out["host_id"] = args["host_id"]
         return out
-    if tool.startswith("oh_"):
-        # Store routing metadata and a prompt digest, never message bodies.
-        from .tools.openhands import audit_arguments
-
-        return audit_arguments(tool, args)
     if tool == "workspace_exec":
         metadata = _audit_text_digest(args.get("command"), 4096)
         return {

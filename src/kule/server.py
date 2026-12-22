@@ -23,8 +23,6 @@ from .tools import (
     host_exec,
     hosts,
     kubernetes,
-    openhands,
-    upstream_argocd,
     upstream_kubernetes,
     workspace,
 )
@@ -152,8 +150,4 @@ def build_server(
         kubernetes.register(mcp, timeout_seconds=cfg.tools.timeout_seconds)
         if os.environ.get("KULE_K8S_UPSTREAM_ENABLED") == "1":
             upstream_kubernetes.mount(mcp)
-        if os.environ.get("KULE_ARGOCD_UPSTREAM_ENABLED") == "1":
-            upstream_argocd.mount(mcp)
-        if os.environ.get("KULE_OPENHANDS_ENABLED") == "1":
-            openhands.mount(mcp, timeout_seconds=cfg.tools.timeout_seconds)
     return mcp

@@ -214,17 +214,10 @@ def validate_single_host_integrations(cfg: Config, env: dict[str, str] | None = 
         cfg.tools.workspace_enabled
         or cfg.tools.developer_enabled
         or env.get("KULE_K8S_API_URL")
-        or any(
-            env.get(flag) == "1"
-            for flag in (
-                "KULE_K8S_UPSTREAM_ENABLED",
-                "KULE_ARGOCD_UPSTREAM_ENABLED",
-                "KULE_OPENHANDS_ENABLED",
-            )
-        )
+        or env.get("KULE_K8S_UPSTREAM_ENABLED") == "1"
     ):
         raise ConfigError(
-            "Single-host Kule image cannot enable Kubernetes, workspace, or agent integrations"
+            "Single-host Kule image cannot enable Kubernetes or workspace integrations"
         )
     return True
 
