@@ -59,19 +59,9 @@ ruff format --check .
 pytest -q
 ```
 
-## Architecture
+## How it works
 
-Kule is being developed as three components in one repository:
-
-| Component | Responsibility |
-| --- | --- |
-| **Hub** | MCP endpoint, OAuth/OIDC, host inventory, policy, routing, and audit |
-| **Agent** | Local host operations and agent-enforced execution policy |
-| **Protocol** | Versioned, authenticated communication between Hub and Agent |
-
-**Development status:** The current server supports authorized operations on an explicit inventory of SSH hosts. Multi-host enrollment and the dedicated Hub–Agent transport are under development. The `hub/`, `agent/`, and `protocol/` directories currently contain architecture documentation.
-
-See [Architecture](docs/architecture/host-control-monorepo.md) for the technical design.
+An MCP client connects over HTTPS and signs in through your OIDC provider. Kule checks the caller's groups and the target host's policy, runs the operation over SSH with pinned host keys, and writes every decision to the audit log. Hosts come from an explicit inventory; see the [configuration reference](docs/CONFIGURATION.md).
 
 ## Community
 
