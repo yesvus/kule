@@ -61,7 +61,7 @@ pytest -q
 
 ## How it works
 
-An MCP client connects over HTTPS and signs in through your OIDC provider. Kule checks the caller's groups and the target host's policy, runs the operation over SSH with pinned host keys, and writes every decision to the audit log. Hosts come from an explicit inventory; see the [configuration reference](docs/CONFIGURATION.md).
+An MCP client connects over HTTPS and signs in through your OIDC provider. Kule checks the caller's groups and the target host's policy, runs the operation over SSH with pinned host keys, and writes every decision to the audit log. You configure either one fixed host or an explicit inventory; see the [configuration reference](docs/CONFIGURATION.md).
 
 ## Community
 
