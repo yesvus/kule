@@ -196,9 +196,7 @@ def test_fastmcp_home_is_forced(make_cfg, monkeypatch):
     assert os.environ["FASTMCP_HOME"] == str(cfg.server.state_dir / "fastmcp")
 
 
-async def test_single_host_image_only_registers_base_tools(make_cfg, claims, monkeypatch):
-    """Release image never exposes the legacy integration tool collection."""
-    monkeypatch.setenv("KULE_SINGLE_HOST_IMAGE", "1")
+async def test_kubernetes_tools_are_off_by_default(make_cfg, claims, monkeypatch):
     monkeypatch.delenv("KULE_K8S_API_URL", raising=False)
     monkeypatch.delenv("KULE_K8S_UPSTREAM_ENABLED", raising=False)
     claims.value = OPERATOR
@@ -207,38 +205,9 @@ async def test_single_host_image_only_registers_base_tools(make_cfg, claims, mon
         assert {tool.name for tool in await client.list_tools()} == {"whoami", "note_write"}
 
 
-@pytest.mark.parametrize(
-    "flag,value",
-    [
-        ("KULE_K8S_API_URL", "https://localhost:6443"),
-        ("KULE_K8S_UPSTREAM_ENABLED", "1"),
-    ],
-)
-def test_single_host_image_rejects_legacy_integrations(make_cfg, claims, monkeypatch, flag, value):
-    monkeypatch.setenv("KULE_SINGLE_HOST_IMAGE", "1")
-    monkeypatch.setenv(flag, value)
-    with pytest.raises(ValueError, match="Single-host Kule image"):
-        build_server(make_cfg(), claims_getter=claims)
-
-
-def test_single_host_marker_cannot_be_overridden_by_environment(
-    make_cfg, claims, monkeypatch, tmp_path
-):
-    from kule import config
-
-    marker = tmp_path / "SINGLE_HOST_IMAGE"
-    marker.touch()
-    monkeypatch.setattr(config, "SINGLE_HOST_IMAGE_MARKER", marker)
-    monkeypatch.setenv("KULE_SINGLE_HOST_IMAGE", "0")
-    monkeypatch.setenv("KULE_K8S_API_URL", "https://localhost:6443")
-    with pytest.raises(ValueError, match="Single-host Kule image"):
-        build_server(make_cfg(), claims_getter=claims)
-
-
-async def test_single_host_image_retains_opt_in_ssh_tool(make_cfg, claims, monkeypatch, tmp_path):
+async def test_ssh_tool_is_registered_on_opt_in(make_cfg, claims, monkeypatch, tmp_path):
     from kule.tools import host_exec as ssh_tool
 
-    monkeypatch.setenv("KULE_SINGLE_HOST_IMAGE", "1")
     monkeypatch.setenv("KULE_HOST_EXEC_ENABLED", "1")
     monkeypatch.setenv("KULE_HOST_EXEC_TARGET", "operator@host.example.com")
     for name in ("id_ed25519", "known_hosts", "ssh"):
