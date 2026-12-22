@@ -75,7 +75,7 @@ Sign in, verify whoami from your client, and check that an unauthenticated reque
 
 ## Container distribution
 
-The public GHCR image is built from `Dockerfile`. It includes Python, Kule, the OpenSSH client and the pinned Kubernetes MCP binary. The Kubernetes tools stay off unless `KULE_K8S_API_URL` or `KULE_K8S_UPSTREAM_ENABLED=1` is set.
+The public GHCR image is built from `Dockerfile`. It includes Python, Kule, the OpenSSH client and the pinned Kubernetes MCP binary. The Kubernetes tools are off by default. `KULE_K8S_API_URL` turns on the overview tool. Adding `KULE_K8S_UPSTREAM_ENABLED=1` turns on the pod and event tools, and then the server starts only if a service account token and CA file are mounted at `/var/run/kule-k8s/`.
 
 For a new installation, mount a persistent private volume at `/var/lib/kule`; the container runs as UID/GID `10001`, and the image provides a writable `/var/lib/kule` directory. Generate or mount the configuration at `/var/lib/kule/config.toml` (the container's default config path); state and audit directories created by `kule init` then stay under `/var/lib/kule/.local/kule`. Ensure any externally mounted volume is writable only by the intended container identity.
 
