@@ -16,7 +16,6 @@ from .audit import AuditLog
 from .authz import Policy
 from .config import Config, validate_single_host_integrations
 from .hosts import _validate_host_id
-from .integrations import IntegrationRegistry
 from .middleware import ClaimsGetter, OperatorMiddleware, claims_from_request
 from .tools import (
     basic,
@@ -24,7 +23,6 @@ from .tools import (
     hosts,
     kubernetes,
     upstream_kubernetes,
-    workspace,
 )
 from .transport import HostTransport
 
@@ -103,7 +101,6 @@ def build_server(
     *,
     auth: AuthProvider | None = None,
     claims_getter: ClaimsGetter = claims_from_request,
-    integrations: IntegrationRegistry | None = None,
     host_transport: HostTransport | None = None,
 ) -> FastMCP:
     single_host = validate_single_host_integrations(cfg)
@@ -113,14 +110,6 @@ def build_server(
         exec_group=cfg.auth.exec_group,
         exec_enabled=cfg.tools.exec_enabled,
         groups_claim=cfg.auth.groups_claim,
-        workspace_group=cfg.auth.workspace_group,
-        workspace_enabled=cfg.tools.workspace_enabled,
-        developer_group=cfg.auth.developer_group,
-        developer_enabled=cfg.tools.developer_enabled,
-        developer_isolation_verified=cfg.tools.developer_isolation_verified,
-        breakglass_group=cfg.auth.breakglass_group,
-        breakglass_enabled=cfg.tools.breakglass_enabled,
-        breakglass_max_ttl_seconds=cfg.tools.breakglass_max_ttl_seconds,
     )
     host_registry = cfg.host_registry() if cfg.hosts else None
     audit = AuditLog(cfg.audit.path)
@@ -131,7 +120,6 @@ def build_server(
         timeout_seconds=cfg.tools.timeout_seconds,
         max_output_bytes=cfg.tools.max_output_bytes,
         claims_getter=claims_getter,
-        integrations=integrations if integrations is not None else IntegrationRegistry(),
         hosts=host_registry,
     )
     mcp = FastMCP(
@@ -146,7 +134,6 @@ def build_server(
     else:
         host_exec.register(mcp, cfg)
     if not single_host:
-        workspace.register(mcp, cfg)
         kubernetes.register(mcp, timeout_seconds=cfg.tools.timeout_seconds)
         if os.environ.get("KULE_K8S_UPSTREAM_ENABLED") == "1":
             upstream_kubernetes.mount(mcp)

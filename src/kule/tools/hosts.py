@@ -95,8 +95,6 @@ def register(
         or not any(h.policy.exec_enabled for h in registry)
     ):
         return
-    if cfg.tools.developer_enabled:
-        raise RuntimeError("Host shell must not share an enabled developer runtime")
 
     @mcp.tool(
         tags={EXEC, HOST_SCOPED},

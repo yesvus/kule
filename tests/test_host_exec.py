@@ -49,7 +49,7 @@ async def test_host_exec_requires_both_groups_and_audits_digest(make_cfg, claims
     for group_claims in (
         OPERATOR,
         OUTSIDER,
-        {"sub": "worker", "groups": ["mcp-developers", "mcp-workspace"]},
+        {"sub": "worker", "groups": ["other-group"]},
         {"sub": "exec-only", "groups": ["ops-exec"]},
     ):
         claims.value = group_claims

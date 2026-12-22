@@ -1,11 +1,14 @@
 import json
 
+import mcp_types as mt
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
+from fastmcp.utilities.versions import VersionSpec
 from helpers import OPERATOR, OUTSIDER
 
 from kule.audit import AuditLog, verify
+from kule.middleware import _requested_version
 from kule.server import build_server
 
 
@@ -218,13 +221,6 @@ def test_single_host_image_rejects_legacy_integrations(make_cfg, claims, monkeyp
         build_server(make_cfg(), claims_getter=claims)
 
 
-@pytest.mark.parametrize("option", ["workspace_enabled", "developer_enabled"])
-def test_single_host_image_rejects_workspace_config(make_cfg, claims, monkeypatch, option):
-    monkeypatch.setenv("KULE_SINGLE_HOST_IMAGE", "1")
-    with pytest.raises(ValueError, match="Single-host Kule image"):
-        build_server(make_cfg(**{option: True}), claims_getter=claims)
-
-
 def test_single_host_marker_cannot_be_overridden_by_environment(
     make_cfg, claims, monkeypatch, tmp_path
 ):
@@ -257,3 +253,34 @@ async def test_single_host_image_retains_opt_in_ssh_tool(make_cfg, claims, monke
     async with Client(mcp) as client:
         names = {tool.name for tool in await client.list_tools()}
     assert names == {"whoami", "note_write", "host_exec"}
+
+
+def test_requested_version_is_recovered_from_request_meta():
+    def params(version):
+        return mt.CallToolRequestParams(name="x", _meta={"fastmcp": {"version": version}})
+
+    assert _requested_version(params("2")) == VersionSpec(eq="2")
+    assert _requested_version(params({"gte": "1", "lt": "3"})) == VersionSpec(gte="1", lt="3")
+    assert _requested_version(mt.CallToolRequestParams(name="x")) is None
+
+
+async def test_middleware_authorizes_the_dispatched_tool_version(make_cfg, claims):
+    """A name-only call is authorized as the highest version, the one that runs."""
+    mcp = build_server(make_cfg(exec_enabled=True), claims_getter=claims)
+
+    @mcp.tool(name="versioned", version="1", tags={"read"})
+    def read_version() -> int:
+        return 1
+
+    @mcp.tool(name="versioned", version="2", tags={"exec"})
+    def exec_version() -> int:
+        return 2
+
+    claims.value = OPERATOR
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError, match="not authorized"):
+            await client.call_tool("versioned", {})
+        with pytest.raises(ToolError, match="not authorized"):
+            await client.call_tool("versioned", {}, version="2")
+        result = await client.call_tool("versioned", {}, version="1")
+        assert result.data == 1

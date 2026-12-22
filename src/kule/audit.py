@@ -96,7 +96,6 @@ class AuditLog:
         host_id: str | None = None,
         transport: str | None = None,
         request_id: str | None = None,
-        grant_id: str | None = None,
         **fields: Any,
     ) -> None:
         payload: dict[str, Any] = dict(fields)
@@ -106,8 +105,6 @@ class AuditLog:
             payload["transport"] = transport
         if request_id is not None:
             payload["request_id"] = request_id
-        if grant_id is not None:
-            payload["grant_id"] = grant_id
         record = {
             "ts": datetime.now(UTC).isoformat(timespec="milliseconds"),
             "event": event,

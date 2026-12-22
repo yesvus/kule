@@ -87,7 +87,7 @@ def init_config(
     client = _required(client_id, "--client-id", "OIDC client ID")
     required_group = _required(required_group, "--required-group", "Required caller group")
     exec_group = _required(exec_group, "--exec-group", "Host execution group")
-    if len({required_group, exec_group, "mcp-workspace", "mcp-developers"}) != 4:
+    if required_group == exec_group:
         raise ConfigError("role groups must be distinct")
 
     local = path.absolute().parent / ".local"
@@ -208,10 +208,6 @@ def doctor(path: Path) -> int:
                 print(f"SKIP host {host.host_id}: SSH preflight not applicable")
 
     if is_host_exec_enabled(cfg):
-        if cfg.tools.developer_enabled:
-            print("FAIL host execution: developer runtime cannot share host shell")
-            problems += 1
-
         from .tools.host_exec import _configured_target
 
         if cfg.tools.timeout_seconds < 15:

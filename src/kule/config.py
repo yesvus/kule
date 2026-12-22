@@ -47,18 +47,18 @@ class ConfigError(ValueError):
     pass
 
 
-def validate_k8s_api_url(raw: str, setting: str = "KULE_K8S_API_URL") -> str | None:
+def validate_k8s_api_url(raw: str) -> str | None:
     """Return HTTPS-only API origin or None; reject empty query delimiters."""
     if not raw:
         return None
     if raw != raw.strip() or "?" in raw or "#" in raw:
-        raise ConfigError(f"{setting} must be an HTTPS origin without query or fragment")
+        raise ConfigError("KULE_K8S_API_URL must be an HTTPS origin without query or fragment")
     base = raw.rstrip("/")
     try:
         parsed = urlsplit(base)
         port = parsed.port
     except ValueError:
-        raise ConfigError(f"{setting} must be an HTTPS origin") from None
+        raise ConfigError("KULE_K8S_API_URL must be an HTTPS origin") from None
     if (
         parsed.scheme != "https"
         or not parsed.hostname
@@ -68,7 +68,7 @@ def validate_k8s_api_url(raw: str, setting: str = "KULE_K8S_API_URL") -> str | N
         or parsed.path
         or (port is not None and not 1 <= port <= 65535)
     ):
-        raise ConfigError(f"{setting} must be an HTTPS origin without a path")
+        raise ConfigError("KULE_K8S_API_URL must be an HTTPS origin without a path")
     return base
 
 
@@ -94,9 +94,6 @@ class AuthConfig:
     )
     client_secret: str = field(default="", repr=False)
     jwt_signing_key: str = field(default="", repr=False)
-    workspace_group: str = "mcp-workspace"
-    developer_group: str = "mcp-developers"
-    breakglass_group: str = "mcp-breakglass"
 
 
 @dataclass(frozen=True)
@@ -110,13 +107,6 @@ class ToolsConfig:
     scratch_dir: Path = LEGACY_STATE_DIR / "scratch"
     timeout_seconds: float = 30.0
     max_output_bytes: int = 64 * 1024
-    workspace_enabled: bool = False
-    developer_enabled: bool = False
-    # General Developer/PR-worker activation stays off until ops#731 proves the
-    # shared workspace UID/HOME no longer exposes operator credentials.
-    developer_isolation_verified: bool = False
-    breakglass_enabled: bool = False
-    breakglass_max_ttl_seconds: int = 900
 
 
 @dataclass(frozen=True)
@@ -210,15 +200,8 @@ def validate_single_host_integrations(cfg: Config, env: dict[str, str] | None = 
     env = os.environ if env is None else env
     if not is_single_host_image(env):
         return False
-    if (
-        cfg.tools.workspace_enabled
-        or cfg.tools.developer_enabled
-        or env.get("KULE_K8S_API_URL")
-        or env.get("KULE_K8S_UPSTREAM_ENABLED") == "1"
-    ):
-        raise ConfigError(
-            "Single-host Kule image cannot enable Kubernetes or workspace integrations"
-        )
+    if env.get("KULE_K8S_API_URL") or env.get("KULE_K8S_UPSTREAM_ENABLED") == "1":
+        raise ConfigError("Single-host Kule image cannot enable the Kubernetes integration")
     return True
 
 
@@ -330,9 +313,6 @@ def load_config(path: Path, env: dict[str, str] | None = None) -> Config:
         client_id=_str(a.get("client_id", ""), "auth.client_id"),
         required_group=_str(a.get("required_group", "mcp-operators"), "auth.required_group"),
         exec_group=_str(a.get("exec_group", "mcp-exec"), "auth.exec_group"),
-        workspace_group=_str(a.get("workspace_group", "mcp-workspace"), "auth.workspace_group"),
-        developer_group=_str(a.get("developer_group", "mcp-developers"), "auth.developer_group"),
-        breakglass_group=_str(a.get("breakglass_group", "mcp-breakglass"), "auth.breakglass_group"),
         groups_claim=_str(a.get("groups_claim", "groups"), "auth.groups_claim"),
         allowed_client_redirect_uris=_string_list(
             a.get("allowed_client_redirect_uris", DEFAULT_ALLOWED_CLIENT_REDIRECTS),
@@ -344,15 +324,6 @@ def load_config(path: Path, env: dict[str, str] | None = None) -> Config:
     audit = AuditConfig(path=_path(au.get("path", str(LEGACY_AUDIT_PATH)), "audit.path"))
     tools = ToolsConfig(
         exec_enabled=_bool(t.get("exec_enabled", False), "tools.exec_enabled"),
-        workspace_enabled=_bool(t.get("workspace_enabled", False), "tools.workspace_enabled"),
-        developer_enabled=_bool(t.get("developer_enabled", False), "tools.developer_enabled"),
-        developer_isolation_verified=_bool(
-            t.get("developer_isolation_verified", False), "tools.developer_isolation_verified"
-        ),
-        breakglass_enabled=_bool(t.get("breakglass_enabled", False), "tools.breakglass_enabled"),
-        breakglass_max_ttl_seconds=_int(
-            t.get("breakglass_max_ttl_seconds", 900), "tools.breakglass_max_ttl_seconds"
-        ),
         scratch_dir=_path(
             t.get("scratch_dir", str(LEGACY_STATE_DIR / "scratch")), "tools.scratch_dir"
         ),
@@ -361,16 +332,6 @@ def load_config(path: Path, env: dict[str, str] | None = None) -> Config:
     )
     # check-config validates the opt-in before any server startup.
     validate_k8s_api_url(env.get("KULE_K8S_API_URL", ""))
-    workspace_api = validate_k8s_api_url(
-        env.get("KULE_WORKSPACE_API_URL", ""), "KULE_WORKSPACE_API_URL"
-    )
-    if tools.workspace_enabled:
-        if not workspace_api:
-            raise ConfigError("KULE_WORKSPACE_API_URL is required when workspace_enabled is true")
-        if not env.get("KULE_WORKSPACE_POD") or not env.get("KULE_WORKSPACE_APPROVED_POD"):
-            raise ConfigError("workspace requires pinned and approved Pod names")
-        if env["KULE_WORKSPACE_POD"] != env["KULE_WORKSPACE_APPROVED_POD"]:
-            raise ConfigError("KULE_WORKSPACE_POD differs from approved Pod")
     hosts = _parse_hosts(data)
     cfg = Config(server=server, auth=auth, audit=audit, tools=tools, hosts=hosts)
     validate(cfg)
@@ -389,12 +350,6 @@ def validate(cfg: Config) -> None:
                 f"host '{host.host_id}': policy.exec_enabled = true "
                 "requires non-empty policy.exec_groups"
             )
-    if cfg.tools.developer_enabled and not cfg.tools.workspace_enabled:
-        raise ConfigError("developer_enabled requires workspace_enabled")
-    if cfg.tools.developer_isolation_verified and not cfg.tools.developer_enabled:
-        raise ConfigError("developer_isolation_verified requires developer_enabled")
-    if not 60 <= cfg.tools.breakglass_max_ttl_seconds <= 3600:
-        raise ConfigError("tools.breakglass_max_ttl_seconds must be between 60 and 3600")
     if not 1 <= cfg.server.port <= 65535:
         raise ConfigError("server.port must be between 1 and 65535")
     if cfg.server.host not in ("127.0.0.1", "::1", "localhost"):
@@ -413,22 +368,10 @@ def validate(cfg: Config) -> None:
         raise ConfigError(f"{SECRET_ENV['jwt_signing_key']} must be at least 32 characters")
     if not cfg.auth.groups_claim:
         raise ConfigError("auth.groups_claim must not be empty")
-    core_groups = (
-        cfg.auth.required_group,
-        cfg.auth.exec_group,
-        cfg.auth.workspace_group,
-        cfg.auth.developer_group,
-    )
-    groups = (*core_groups, cfg.auth.breakglass_group)
-    if any(not group for group in groups):
+    if not cfg.auth.required_group or not cfg.auth.exec_group:
         raise ConfigError("auth role groups must not be empty")
-    if len(set(core_groups)) != 4:
-        raise ConfigError("auth required, exec, workspace and developer groups must differ")
-    # A legacy config can reuse the default break-glass group name for another
-    # role. That is harmless while break-glass is disabled, but must not make an
-    # existing deployment fail config validation after upgrade.
-    if cfg.tools.breakglass_enabled and cfg.auth.breakglass_group in core_groups:
-        raise ConfigError("auth breakglass group must differ while breakglass is enabled")
+    if cfg.auth.required_group == cfg.auth.exec_group:
+        raise ConfigError("auth required and exec groups must differ")
     if not cfg.auth.allowed_client_redirect_uris:
         raise ConfigError("auth.allowed_client_redirect_uris must not be empty")
     if not 1 <= cfg.tools.timeout_seconds <= 110:
