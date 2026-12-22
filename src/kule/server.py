@@ -14,7 +14,7 @@ from fastmcp.tools.base import ToolResult
 
 from .audit import AuditLog
 from .authz import Policy
-from .config import Config, validate_single_host_integrations
+from .config import Config
 from .hosts import _validate_host_id
 from .middleware import ClaimsGetter, OperatorMiddleware, claims_from_request
 from .tools import (
@@ -103,8 +103,6 @@ def build_server(
     claims_getter: ClaimsGetter = claims_from_request,
     host_transport: HostTransport | None = None,
 ) -> FastMCP:
-    single_host = validate_single_host_integrations(cfg)
-
     policy = Policy(
         required_group=cfg.auth.required_group,
         exec_group=cfg.auth.exec_group,
@@ -133,8 +131,7 @@ def build_server(
         hosts.register(mcp, cfg, claims_getter, policy, host_registry, transport=host_transport)
     else:
         host_exec.register(mcp, cfg)
-    if not single_host:
-        kubernetes.register(mcp, timeout_seconds=cfg.tools.timeout_seconds)
-        if os.environ.get("KULE_K8S_UPSTREAM_ENABLED") == "1":
-            upstream_kubernetes.mount(mcp)
+    kubernetes.register(mcp, timeout_seconds=cfg.tools.timeout_seconds)
+    if os.environ.get("KULE_K8S_UPSTREAM_ENABLED") == "1":
+        upstream_kubernetes.mount(mcp)
     return mcp

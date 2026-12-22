@@ -31,9 +31,6 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          # Publish the minimal single-host artifact. The original Dockerfile
-          # remains available for explicitly opted-in legacy deployments.
-          file: Dockerfile.single-host
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name == 'push' }}
           tags: ghcr.io/yesvus/kule:sha-${{ github.sha }}
