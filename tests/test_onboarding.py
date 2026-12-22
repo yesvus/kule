@@ -45,9 +45,14 @@ def initialize(tmp_path: Path) -> Path:
     return config
 
 
-def test_init_creates_private_valid_config_without_secrets(tmp_path):
+def test_init_creates_private_valid_config_without_secrets(tmp_path, monkeypatch):
+    secrets = {"KULE_OIDC_CLIENT_SECRET": "oidc-canary", "KULE_JWT_SIGNING_KEY": "jwt-canary" * 4}
+    for name, value in secrets.items():
+        monkeypatch.setenv(name, value)
     path = initialize(tmp_path)
     text = path.read_text()
+    written = b"".join(p.read_bytes() for p in tmp_path.rglob("*") if p.is_file())
+    assert not any(value.encode() in written for value in secrets.values())
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert "client_secret = " not in text
     assert "jwt_signing_key = " not in text
