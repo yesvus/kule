@@ -92,5 +92,3 @@ Keep independent host console/SSH recovery. The service's emergency-stop marker 
 ## Maintenance
 
 Persist and back up the OAuth state directory and signing key together. Run kule audit-verify with the audit file path to verify your audit hash chain. [Security reporting](../SECURITY.md) is available for vulnerabilities.
-
-For the single-host release scope and release gates, see [releasing](RELEASING.md).
