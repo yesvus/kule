@@ -18,7 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8",
+    "pytest>=9.2.0",
     "pytest-asyncio>=0.24",
     "ruff>=0.6",
     # ASGI test client used by tests/test_http_auth.py; also an mcp dependency.
